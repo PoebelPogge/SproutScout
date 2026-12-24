@@ -132,7 +132,7 @@ export class EventsService {
 
   async findAll(query: QueryEventsDto): Promise<PaginatedEventsDto> {
     const page = query.page ?? 1;
-    const pageSize = Math.min(query.pageSize ?? 30, 100);
+    const pageSize = Math.min(query.pageSize ?? 30, 500);
     const where = this.buildWhere(query);
 
     const [items, total] = await Promise.all([
