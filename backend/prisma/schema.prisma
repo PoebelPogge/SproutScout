@@ -1,0 +1,181 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  ADMIN
+  PARENT
+  VIEWER
+}
+
+enum EventKind {
+  ONE_TIME
+  RECURRING
+}
+
+enum EventSource {
+  MANUAL
+  HOME_ASSISTANT
+}
+
+enum HaTriggerDirection {
+  INBOUND
+  OUTBOUND
+  BOTH
+}
+
+model User {
+  id            String         @id @default(cuid())
+  email         String         @unique
+  displayName   String
+  role          UserRole       @default(PARENT)
+  passwordHash  String?
+  oidcSubject   String?        @unique
+  active        Boolean        @default(true)
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  refreshTokens RefreshToken[]
+  events        Event[]        @relation("EventCreatedBy")
+  invites       Invite[]       @relation("InviteCreatedBy")
+}
+
+model RefreshToken {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String    @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+}
+
+model Invite {
+  id          String    @id @default(cuid())
+  email       String
+  displayName String
+  role        UserRole  @default(PARENT)
+  token       String    @unique
+  expiresAt   DateTime
+  acceptedAt  DateTime?
+  createdById String?
+  createdBy   User?     @relation("InviteCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime  @default(now())
+
+  @@index([email])
+}
+
+model Child {
+  id         String                 @id @default(cuid())
+  name       String
+  birthDate  DateTime
+  color      String                 @default("#2e7d32")
+  createdAt  DateTime               @default(now())
+  updatedAt  DateTime               @updatedAt
+
+  events     Event[]
+  haTriggers HomeAssistantTrigger[]
+}
+
+model EventType {
+  id                  String                 @id @default(cuid())
+  name                String
+  slug                String                 @unique
+  icon                String                 @default("event")
+  color               String                 @default("#3f51b5")
+  kind                EventKind
+  isSystem            Boolean                @default(false)
+  isMilestoneTemplate Boolean                @default(false)
+  hasDuration         Boolean                @default(false)
+  fieldDefinitions    Json                   @default("[]")
+  createdAt           DateTime               @default(now())
+  updatedAt           DateTime               @updatedAt
+
+  events              Event[]
+  haTriggers          HomeAssistantTrigger[]
+}
+
+model Event {
+  id                 String       @id @default(cuid())
+  childId            String
+  child              Child        @relation(fields: [childId], references: [id], onDelete: Cascade)
+  eventTypeId        String?
+  eventType          EventType?   @relation(fields: [eventTypeId], references: [id], onDelete: Cascade)
+  kind               EventKind
+  title              String
+  occurredAt         DateTime
+  durationMinutes    Int?
+  notes              String?
+  fieldValues        Json         @default("{}")
+  source             EventSource  @default(MANUAL)
+  milestoneUniqueKey String?      @unique
+  createdById        String?
+  createdBy          User?        @relation("EventCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt          DateTime     @default(now())
+  updatedAt          DateTime     @updatedAt
+
+  photos             EventPhoto[]
+
+  @@index([childId, occurredAt(sort: Desc)])
+  @@index([eventTypeId, occurredAt(sort: Desc)])
+  @@index([kind, occurredAt(sort: Desc)])
+}
+
+model EventPhoto {
+  id           String   @id @default(cuid())
+  eventId      String
+  event        Event    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  storageKey   String   @unique
+  thumbnailKey String   @unique
+  originalName String
+  mimeType     String
+  sizeBytes    Int
+  width        Int?
+  height       Int?
+  createdAt    DateTime @default(now())
+
+  @@index([eventId])
+}
+
+model MqttSettings {
+  id                String   @id @default("default")
+  enabled           Boolean  @default(false)
+  host              String   @default("")
+  port              Int      @default(1883)
+  useTls            Boolean  @default(false)
+  username          String   @default("")
+  passwordEncrypted String?
+  discoveryPrefix   String   @default("homeassistant")
+  baseTopic         String   @default("sproutscout")
+  clientId          String   @default("sproutscout")
+  updatedAt         DateTime @updatedAt
+}
+
+model HomeAssistantTrigger {
+  id                     String             @id @default(cuid())
+  name                   String
+  slug                   String             @unique
+  childId                String
+  child                  Child              @relation(fields: [childId], references: [id], onDelete: Cascade)
+  eventTypeId            String
+  eventType              EventType          @relation(fields: [eventTypeId], references: [id], onDelete: Cascade)
+  direction              HaTriggerDirection @default(BOTH)
+  defaultTitle           String?
+  defaultFieldValues     Json               @default("{}")
+  defaultDurationMinutes Int?
+  debounceSeconds        Int                @default(5)
+  enabled                Boolean            @default(true)
+  lastTriggeredAt        DateTime?
+  createdAt              DateTime           @default(now())
+  updatedAt              DateTime           @updatedAt
+
+  @@index([childId])
+  @@index([eventTypeId])
+}

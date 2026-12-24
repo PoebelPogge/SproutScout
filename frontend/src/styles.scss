@@ -1,0 +1,193 @@
+@use '@angular/material' as mat;
+
+$light-theme: mat.define-theme((
+  color: (
+    theme-type: light,
+    primary: mat.$cyan-palette,
+    tertiary: mat.$orange-palette,
+  ),
+  typography: (
+    plain-family: '"Plus Jakarta Sans", Inter, system-ui, -apple-system, sans-serif',
+    brand-family: '"Plus Jakarta Sans", Inter, system-ui, -apple-system, sans-serif',
+  ),
+  density: (
+    scale: -1,
+  ),
+));
+
+$dark-theme: mat.define-theme((
+  color: (
+    theme-type: dark,
+    primary: mat.$cyan-palette,
+    tertiary: mat.$orange-palette,
+  ),
+  typography: (
+    plain-family: '"Plus Jakarta Sans", Inter, system-ui, -apple-system, sans-serif',
+    brand-family: '"Plus Jakarta Sans", Inter, system-ui, -apple-system, sans-serif',
+  ),
+  density: (
+    scale: -1,
+  ),
+));
+
+html {
+  height: 100%;
+  --app-primary: #00838f;
+  --app-primary-strong: #006064;
+  --app-accent: #f57c00;
+  --app-accent-soft: rgba(245, 124, 0, 0.14);
+  --app-primary-soft: rgba(0, 131, 143, 0.12);
+  --app-surface: #f4f7f9;
+  --app-surface-elevated: rgba(255, 255, 255, 0.86);
+  --app-card-bg: #ffffff;
+  --app-text: #0f172a;
+  --app-muted: #64748b;
+  --app-border: rgba(15, 23, 42, 0.08);
+  --app-shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 16px rgba(15, 23, 42, 0.04);
+  --app-shadow-md: 0 8px 30px rgba(0, 96, 100, 0.10);
+  --app-gradient: linear-gradient(135deg, #00838f 0%, #00acc1 55%, #fb8c00 100%);
+  --app-radius: 18px;
+  --app-pill-bg: rgba(0, 131, 143, 0.11);
+  @include mat.all-component-themes($light-theme);
+}
+
+html.dark-theme {
+  --app-primary: #4dd0e1;
+  --app-primary-strong: #80deea;
+  --app-accent: #ffb74d;
+  --app-accent-soft: rgba(255, 183, 77, 0.16);
+  --app-primary-soft: rgba(77, 208, 225, 0.14);
+  --app-surface: #0b1114;
+  --app-surface-elevated: rgba(17, 25, 30, 0.84);
+  --app-card-bg: #131c21;
+  --app-text: #f1f5f9;
+  --app-muted: #94a3b8;
+  --app-border: rgba(241, 245, 249, 0.09);
+  --app-shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.25);
+  --app-shadow-md: 0 10px 32px rgba(0, 0, 0, 0.4);
+  --app-gradient: linear-gradient(135deg, #26c6da 0%, #00acc1 50%, #ffa726 100%);
+  --app-pill-bg: rgba(77, 208, 225, 0.14);
+  @include mat.all-component-colors($dark-theme);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  height: 100%;
+  background-color: var(--app-surface);
+  color: var(--app-text);
+  font-family: 'Plus Jakarta Sans', Inter, system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Modernize Material Cards & Dialogs globally */
+.mat-mdc-card {
+  border-radius: var(--app-radius) !important;
+  background-color: var(--app-card-bg) !important;
+  border: 1px solid var(--app-border) !important;
+  box-shadow: var(--app-shadow-sm) !important;
+  transition: transform 180ms ease, box-shadow 180ms ease, border-color 180ms ease;
+}
+
+.mat-mdc-dialog-surface {
+  border-radius: 22px !important;
+  background-color: var(--app-card-bg) !important;
+  border: 1px solid var(--app-border) !important;
+}
+
+.mat-mdc-raised-button,
+.mat-mdc-unelevated-button,
+.mat-mdc-outlined-button,
+.mat-mdc-button {
+  border-radius: 12px !important;
+  font-weight: 600 !important;
+  letter-spacing: -0.01em !important;
+}
+
+.page-container {
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 20px 20px 96px;
+}
+
+@media (max-width: 600px) {
+  .page-container {
+    padding: 14px 14px 104px;
+  }
+}
+
+.page-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 20px;
+
+  h1 {
+    margin: 0;
+    font-size: 1.65rem;
+    font-weight: 800;
+    letter-spacing: -0.03em;
+  }
+
+  .subtitle {
+    margin: 2px 0 0;
+    font-size: 0.9rem;
+    color: var(--app-muted);
+  }
+}
+
+.spacer {
+  flex: 1 1 auto;
+}
+
+.muted {
+  color: var(--app-muted);
+}
+
+.full-width {
+  width: 100%;
+}
+
+.card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
+  gap: 14px;
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  background: var(--app-pill-bg);
+  color: var(--app-primary);
+}
+
+.pill-accent {
+  background: var(--app-accent-soft);
+  color: var(--app-accent);
+}
+
+.floating-fab {
+  position: fixed !important;
+  right: 24px;
+  bottom: 24px;
+  z-index: 30;
+  border-radius: 18px !important;
+  box-shadow: var(--app-shadow-md) !important;
+}
+
+@media (max-width: 768px) {
+  .floating-fab {
+    right: 16px;
+    bottom: 78px;
+  }
+}
