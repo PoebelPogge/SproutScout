@@ -51,14 +51,13 @@ postgres_data/
 pgdata/
 
 # ==========================================
-# Uploads, Media & File Storage
+# Uploads, Media & File Storage (Runtime)
 # ==========================================
-uploads/
-**/uploads/
-media/
-**/media/
-storage/
-**/storage/
+/uploads/
+/storage/
+backend/uploads/
+backend/storage/
+!**/src/**
 
 # ==========================================
 # Testing & Code Coverage
