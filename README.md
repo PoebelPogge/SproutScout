@@ -1,94 +1,52 @@
-# SproutScout 🌱
+# SproutScout
 
-**SproutScout** is a lightweight, smart plant monitoring and scouting system designed to keep your indoor plants and garden thriving. Built for microcontroller platforms (such as ESP32 / ESP8266), SproutScout continuously monitors vital plant metrics—soil moisture, ambient temperature, humidity, and light exposure—and integrates seamlessly into your smart home.
+Retrospective childhood event tracking logbook built with **Angular 19 + Angular Material 3 (PWA, DE/EN, Light/Dark Mode)** and **NestJS + PostgreSQL + Prisma**, featuring **Local + Authentik OIDC authentication**, **photo uploads**, **CSV/JSON export**, and **bidirectional Home Assistant MQTT Auto-Discovery**.
 
----
+## Monorepo Structure
 
-## ✨ Features
+- `shared/` (`@sproutscout/shared`) – Shared TypeScript DTO contracts & enums
+- `backend/` (`@sproutscout/backend`) – NestJS API, Prisma schema, Local & OIDC Auth, Media/Sharp processing, Export, MQTT Auto-Discovery
+- `frontend/` (`@sproutscout/frontend`) – Angular 19 + Angular Material 3 mobile-first PWA
 
-- **Plant Health Monitoring:** Tracks soil moisture, ambient temperature, relative humidity, and light levels.
-- **Home Assistant Integration:** Seamless MQTT Auto-Discovery support—entities appear automatically in your dashboard.
-- **Battery & Low Power:** Optimized for deep sleep with configurable measurement intervals for long battery runtime.
-- **Configurable Thresholds:** Custom min/max moisture and environmental alert limits per plant profile.
-- **Local Web UI & REST API:** Embedded status page for quick inspections, manual calibration, and direct sensor readings.
-- **Watering Alerts:** Notifications via Home Assistant, Webhooks, or MQTT before your plants dry out.
+## Quick Start (Docker Compose)
 
----
-
-## 🛠️ Planned Hardware Setup
-
-| Component | Function | Recommended Part |
-| :--- | :--- | :--- |
-| **Microcontroller** | Wi-Fi / processing | ESP32 or ESP8266 (NodeMCU / D1 Mini) |
-| **Soil Moisture** | Capacitive soil humidity detection | Capacitive Soil Moisture Sensor v1.2 / v2.0 |
-| **Climate Sensor** | Ambient temperature & humidity | BME280 (I2C) or DHT22 / SHT31 |
-| **Light Sensor** | Sunlight / ambient light tracking | BH1750 (I2C) or analog photoresistor |
-| **Power Supply** | Battery or USB | 18650 Li-Ion + TP4056 or 5V USB |
-
----
-
-## 🚀 Getting Started
-
-### Prerequisites
-
-- [PlatformIO](https://platformio.org/) (CLI or VS Code extension)
-- MQTT broker (e.g. Mosquitto) / Home Assistant instance (optional)
-
-### Setup & Configuration
-
-1. Clone the repository:
+1. Copy `.env.example` to `.env` and fill in strong secrets (`POSTGRES_PASSWORD`, `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, `APP_ENCRYPTION_KEY`).
+2. Start the stack:
    ```bash
-   git clone https://github.com/PoebelPogge/SproutScout.git
-   cd SproutScout
+   docker compose up -d --build
+   ```
+3. Open `http://localhost:8080` (or your reverse-proxy URL) to create the initial **Admin** account.
+
+## Local Development
+
+1. Start PostgreSQL (e.g. `docker compose up -d postgres`) and configure `DATABASE_URL` in `.env`.
+2. Install dependencies & generate Prisma client:
+   ```bash
+   npm install
+   npm run build:shared
+   npm run prisma:generate
+   npm run prisma:migrate
+   npm run prisma:seed
+   ```
+3. Run backend & frontend in separate terminals:
+   ```bash
+   npm run dev:backend   # http://localhost:3000/api (Swagger: /api/docs)
+   npm run dev:frontend  # http://localhost:4200
    ```
 
-2. Copy the example configuration:
-   ```bash
-   cp include/secrets.h.example include/secrets.h
-   ```
+## Authentik OIDC Setup
 
-3. Update your Wi-Fi credentials and MQTT broker details in `include/secrets.h`.
+SproutScout enforces **strict admin approval** (no public signup, no JIT auto-provisioning):
+1. In Authentik, create an OAuth2/OIDC Provider + Application with redirect URI:
+   `https://<your-domain>/api/auth/oidc/callback`
+2. Set `OIDC_ENABLED=true`, `OIDC_ISSUER_URL`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, and `OIDC_REDIRECT_URI` in `.env`.
+3. In SproutScout (**Family & Users**), pre-create each family member (or create an invite) with their verified email and desired role (`ADMIN`, `PARENT`, `VIEWER`). On their first Authentik login, their account is linked and pinned to their OIDC `sub`.
 
-4. Build and flash the firmware:
-   ```bash
-   pio run -t upload
-   ```
+## Home Assistant MQTT Auto-Discovery
 
-5. Monitor serial output:
-   ```bash
-   pio device monitor
-   ```
-
----
-
-## 📡 MQTT & Home Assistant Integration
-
-When enabled, SproutScout automatically registers itself with Home Assistant via MQTT Discovery:
-
-- **Sensors:**
-  - `sensor.sproutscout_soil_moisture` (%)
-  - `sensor.sproutscout_temperature` (°C)
-  - `sensor.sproutscout_humidity` (%)
-  - `sensor.sproutscout_illuminance` (lx)
-  - `sensor.sproutscout_battery` (%)
-
-- **Topics:**
-  - `sproutscout/state` – JSON payload with latest sensor readings
-  - `sproutscout/availability` – `online` / `offline` status (LWT)
-
----
-
-## 🗺️ Roadmap
-
-- [ ] Core firmware skeleton (PlatformIO)
-- [ ] Capacitive moisture sensor calibration tool
-- [ ] Deep sleep & power optimization routines
-- [ ] Home Assistant MQTT Auto-Discovery entities
-- [ ] Multi-sensor support (monitoring multiple plants with one ESP32)
-- [ ] 3D-printable weatherproof enclosure model
-
----
-
-## 📄 License
-
-This project is licensed under the MIT License - see the LICENSE file for details.
+1. As an **Admin**, go to **Home Assistant → MQTT Broker (Admin)** to configure your existing MQTT broker (Host, Port, TLS, Username, Password encrypted via AES-256-GCM in PostgreSQL) and test the connection.
+2. Under **Home Assistant → HA Triggers (Presets)**, create triggers for specific child + event-type combinations (e.g. *„Windel gewechselt (Nass)“*).
+3. Each child appears as a Home Assistant Device (`SproutScout – <Child Name>`) with:
+   - **Button** (`<prefix>/button/sproutscout/<slug>/config`) to log events from HA / physical Zigbee buttons (with debounce protection)
+   - **Event** (`<prefix>/event/sproutscout/<slug>/config`) & **Device Automation Trigger** (`<prefix>/device_automation/sproutscout/<slug>/config`) to trigger HA automations
+   - **Last Occurred Sensor** (`<prefix>/sensor/sproutscout/<slug>_last/config`, `device_class: timestamp`)
