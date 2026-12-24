@@ -64,7 +64,8 @@ import { AuthService } from '../../core/auth.service';
   styles: [
     `
       .auth-wrapper {
-        min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px;
+        min-height: 100vh; display: flex; align-items: center; justify-content: center;
+        padding: calc(20px + env(safe-area-inset-top, 0px)) calc(20px + env(safe-area-inset-right, 0px)) calc(20px + env(safe-area-inset-bottom, 0px)) calc(20px + env(safe-area-inset-left, 0px));
         background:
           radial-gradient(circle at 15% 15%, rgba(0, 172, 193, 0.16), transparent 45%),
           radial-gradient(circle at 85% 85%, rgba(245, 124, 0, 0.14), transparent 45%),

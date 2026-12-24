@@ -279,12 +279,12 @@ body {
 .page-container {
   max-width: 920px;
   margin: 0 auto;
-  padding: 16px 20px calc(124px + env(safe-area-inset-bottom, 0px));
+  padding: 16px calc(20px + env(safe-area-inset-right, 0px)) calc(124px + env(safe-area-inset-bottom, 0px)) calc(20px + env(safe-area-inset-left, 0px));
 }
 
 @media (max-width: 600px) {
   .page-container {
-    padding: 10px 14px calc(122px + env(safe-area-inset-bottom, 0px));
+    padding: 10px calc(14px + env(safe-area-inset-right, 0px)) calc(122px + env(safe-area-inset-bottom, 0px)) calc(14px + env(safe-area-inset-left, 0px));
   }
 }
 

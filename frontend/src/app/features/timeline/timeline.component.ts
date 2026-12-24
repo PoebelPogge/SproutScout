@@ -564,7 +564,7 @@ interface TimelineDayGroup {
       }
       .day-sticky-pill {
         position: sticky;
-        top: 66px;
+        top: calc(66px + env(safe-area-inset-top, 0px));
         z-index: 5;
         display: inline-flex;
         align-items: center;
@@ -784,6 +784,12 @@ interface TimelineDayGroup {
         border-radius: 20px;
         background: var(--app-card-bg);
         border: 1px solid var(--app-border);
+      }
+
+      @media (max-width: 600px) {
+        .day-sticky-pill {
+          top: calc(62px + env(safe-area-inset-top, 0px));
+        }
       }
 
       @media (max-width: 520px) {

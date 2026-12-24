@@ -193,6 +193,9 @@ import { EventDialogComponent, EventDialogData } from './features/events/event-d
         backdrop-filter: blur(18px) saturate(160%);
         -webkit-backdrop-filter: blur(18px) saturate(160%);
         border-bottom: 1px solid var(--app-border);
+        padding-top: env(safe-area-inset-top, 0px);
+        padding-left: env(safe-area-inset-left, 0px);
+        padding-right: env(safe-area-inset-right, 0px);
       }
       .top-bar-inner {
         max-width: 920px;
@@ -340,7 +343,7 @@ import { EventDialogComponent, EventDialogData } from './features/events/event-d
         display: flex;
         justify-content: center;
         pointer-events: none;
-        padding: 0 16px;
+        padding: 0 calc(16px + env(safe-area-inset-right, 0px)) 0 calc(16px + env(safe-area-inset-left, 0px));
       }
 
       .floating-island-dock {

@@ -46,7 +46,10 @@ import { AuthService } from '../../core/auth.service';
   `,
   styles: [
     `
-      .auth-wrapper { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 16px; }
+      .auth-wrapper {
+        min-height: 100vh; display: flex; align-items: center; justify-content: center;
+        padding: calc(16px + env(safe-area-inset-top, 0px)) calc(16px + env(safe-area-inset-right, 0px)) calc(16px + env(safe-area-inset-bottom, 0px)) calc(16px + env(safe-area-inset-left, 0px));
+      }
       .auth-card { width: 100%; max-width: 400px; padding: 28px; }
       .error-banner { background: rgba(211, 47, 47, 0.14); color: #c62828; padding: 10px 12px; border-radius: 8px; margin-bottom: 16px; }
     `,
