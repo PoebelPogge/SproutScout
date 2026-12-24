@@ -149,7 +149,7 @@ export class LoginComponent implements OnInit {
       return;
     }
     if (this.auth.isAuthenticated()) {
-      await this.router.navigateByUrl('/timeline');
+      await this.router.navigateByUrl('/dashboard');
       return;
     }
     const authError = this.route.snapshot.queryParamMap.get('authError');
@@ -167,7 +167,7 @@ export class LoginComponent implements OnInit {
     this.auth.loginLocal(this.email, this.password).subscribe({
       next: () => {
         this.loading.set(false);
-        this.router.navigateByUrl('/timeline');
+        this.router.navigateByUrl('/dashboard');
       },
       error: (err) => {
         this.loading.set(false);

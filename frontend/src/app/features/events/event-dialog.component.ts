@@ -1,19 +1,15 @@
 import { CommonModule } from '@angular/common';
-import { Component, inject, OnInit, signal } from '@angular/core';
+import { Component, inject, OnDestroy, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
-import { MatButtonToggleModule } from '@angular/material/button-toggle';
-import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
-import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
-import { MatInputModule } from '@angular/material/input';
-import { MatSelectModule } from '@angular/material/select';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
 import { TranslocoModule } from '@jsverse/transloco';
 import {
   ChildDto,
   EventDto,
+  EventFieldDefinition,
   EventFieldValues,
   EventKind,
   EventPhotoDto,
@@ -28,6 +24,13 @@ export interface EventDialogData {
   preselectedChildId?: string;
   preselectedEventTypeId?: string;
   preselectedKind?: EventKind;
+  prefilledOccurredAt?: string;
+  prefilledDurationMinutes?: number;
+}
+
+interface PendingPhotoPreview {
+  file: File;
+  previewUrl: string;
 }
 
 function toDatetimeLocal(iso: string): string {
@@ -45,252 +48,903 @@ function toDatetimeLocal(iso: string): string {
     TranslocoModule,
     MatDialogModule,
     MatButtonModule,
-    MatButtonToggleModule,
-    MatFormFieldModule,
-    MatInputModule,
-    MatSelectModule,
-    MatCheckboxModule,
     MatIconModule,
     MatSnackBarModule,
   ],
   template: `
-    <h2 mat-dialog-title>
-      {{ (data.mode === 'edit' ? 'eventDialog.editTitle' : 'eventDialog.createTitle') | transloco }}
-    </h2>
+    <div class="sheet-shell">
+      <div class="sheet-handle-bar">
+        <span class="sheet-handle"></span>
+      </div>
 
-    <mat-dialog-content class="dialog-body">
-      <div class="kind-row">
-        <mat-button-toggle-group [(ngModel)]="kind" (ngModelChange)="onKindChange()" name="kind">
-          <mat-button-toggle value="RECURRING">
-            <mat-icon>event_repeat</mat-icon>
-            {{ 'common.recurring' | transloco }}
-          </mat-button-toggle>
-          <mat-button-toggle value="ONE_TIME">
+      <!-- Top Header & Segmented Kind Switch -->
+      <header class="sheet-header">
+        <div class="kind-pills">
+          <button
+            type="button"
+            class="kind-pill"
+            [class.active]="kind === 'RECURRING'"
+            (click)="setKind('RECURRING')"
+          >
+            <mat-icon>bolt</mat-icon>
+            <span>{{ 'common.recurring' | transloco }}</span>
+          </button>
+          <button
+            type="button"
+            class="kind-pill milestone"
+            [class.active]="kind === 'ONE_TIME'"
+            (click)="setKind('ONE_TIME')"
+          >
             <mat-icon>auto_awesome</mat-icon>
-            {{ 'common.oneTime' | transloco }}
-          </mat-button-toggle>
-        </mat-button-toggle-group>
-      </div>
-
-      @if (data.mode === 'create') {
-        <div class="section-label">{{ 'eventDialog.children' | transloco }}</div>
-        <div class="children-checks">
-          @for (child of children(); track child.id) {
-            <mat-checkbox
-              [checked]="selectedChildIds.includes(child.id)"
-              (change)="toggleChild(child.id, $event.checked)"
-            >
-              {{ child.name }}
-            </mat-checkbox>
-          }
+            <span>{{ 'common.oneTime' | transloco }}</span>
+          </button>
         </div>
-      }
 
-      <mat-form-field appearance="outline" class="full-width">
-        <mat-label>{{ 'eventDialog.eventType' | transloco }}</mat-label>
-        <mat-select [(ngModel)]="eventTypeId" (ngModelChange)="onEventTypeChange()" name="eventTypeId">
-          @if (kind === 'ONE_TIME') {
-            <mat-option [value]="null">{{ 'eventDialog.freeOneTime' | transloco }}</mat-option>
-          }
-          @for (et of filteredEventTypes(); track et.id) {
-            <mat-option [value]="et.id" [disabled]="isMilestoneBlocked(et)">
-              <mat-icon>{{ et.icon }}</mat-icon>
-              {{ et.name }}
-              @if (et.isMilestoneTemplate) {
-                ({{ 'common.milestone' | transloco }})
-              }
-              @if (isMilestoneBlocked(et)) {
-                – {{ 'eventDialog.alreadyCompleted' | transloco }}
-              }
-            </mat-option>
-          }
-        </mat-select>
-      </mat-form-field>
-
-      <mat-form-field appearance="outline" class="full-width">
-        <mat-label>{{ 'eventDialog.title' | transloco }}</mat-label>
-        <input matInput [(ngModel)]="title" name="title" required />
-      </mat-form-field>
-
-      <div class="two-col">
-        <mat-form-field appearance="outline">
-          <mat-label>{{ 'eventDialog.occurredAt' | transloco }}</mat-label>
-          <input matInput type="datetime-local" [(ngModel)]="occurredAtLocal" name="occurredAt" required />
-        </mat-form-field>
-
-        <mat-form-field appearance="outline">
-          <mat-label>{{ 'eventDialog.durationMinutes' | transloco }}</mat-label>
-          <input matInput type="number" min="0" [(ngModel)]="durationMinutes" name="durationMinutes" />
-        </mat-form-field>
-      </div>
-
-      @if (selectedEventType()?.fieldDefinitions?.length) {
-        <div class="custom-fields">
-          @for (field of selectedEventType()!.fieldDefinitions; track field.key) {
-            @if (field.type === 'select' && field.options?.length) {
-              <mat-form-field appearance="outline" class="full-width">
-                <mat-label>{{ field.label }}</mat-label>
-                <mat-select [(ngModel)]="fieldValues[field.key]" [name]="'f_' + field.key">
-                  <mat-option [value]="null">—</mat-option>
-                  @for (opt of field.options; track opt) {
-                    <mat-option [value]="opt">{{ opt }}</mat-option>
-                  }
-                </mat-select>
-              </mat-form-field>
-            } @else if (field.type === 'number' || field.type === 'rating') {
-              <mat-form-field appearance="outline" class="full-width">
-                <mat-label>{{ field.label }} {{ field.unit ? '(' + field.unit + ')' : '' }}</mat-label>
-                <input
-                  matInput
-                  type="number"
-                  [min]="field.type === 'rating' ? 1 : null"
-                  [max]="field.type === 'rating' ? 5 : null"
-                  step="any"
-                  [(ngModel)]="fieldValues[field.key]"
-                  [name]="'f_' + field.key"
-                />
-              </mat-form-field>
-            } @else if (field.type === 'boolean') {
-              <mat-checkbox
-                [checked]="!!fieldValues[field.key]"
-                (change)="fieldValues[field.key] = $event.checked"
-              >
-                {{ field.label }}
-              </mat-checkbox>
-            } @else {
-              <mat-form-field appearance="outline" class="full-width">
-                <mat-label>{{ field.label }}</mat-label>
-                <input matInput [(ngModel)]="fieldValues[field.key]" [name]="'f_' + field.key" />
-              </mat-form-field>
-            }
-          }
-        </div>
-      }
-
-      <mat-form-field appearance="outline" class="full-width">
-        <mat-label>{{ 'eventDialog.notes' | transloco }}</mat-label>
-        <textarea matInput rows="3" [(ngModel)]="notes" name="notes"></textarea>
-      </mat-form-field>
-
-      <div class="photos-section">
-        <div class="section-label">{{ 'eventDialog.photos' | transloco }}</div>
-        <div class="photo-thumbs">
-          @for (photo of existingPhotos(); track photo.id) {
-            <div class="thumb-item">
-              <img [src]="api.photoUrl(photo.id, true)" [alt]="photo.originalName" />
-              <button mat-icon-button color="warn" class="del-btn" (click)="removeExistingPhoto(photo)">
-                <mat-icon>close</mat-icon>
-              </button>
-            </div>
-          }
-          @for (file of pendingFiles; track file.name + $index) {
-            <div class="thumb-chip">
-              <mat-icon>image</mat-icon>
-              <span>{{ file.name }}</span>
-              <button mat-icon-button (click)="pendingFiles.splice($index, 1)">
-                <mat-icon>close</mat-icon>
-              </button>
-            </div>
-          }
-        </div>
-        <input #fileInput type="file" accept="image/*" multiple hidden (change)="onFilesSelected($event)" />
-        <button mat-stroked-button type="button" (click)="fileInput.click()">
-          <mat-icon>add_a_photo</mat-icon>
-          {{ 'eventDialog.addPhoto' | transloco }}
+        <button type="button" class="close-orb" (click)="dialogRef.close(false)" aria-label="Close">
+          <mat-icon>close</mat-icon>
         </button>
-      </div>
-    </mat-dialog-content>
+      </header>
 
-    <mat-dialog-actions align="end">
-      <button mat-button (click)="dialogRef.close(false)">{{ 'common.cancel' | transloco }}</button>
-      <button
-        mat-flat-button
-        color="primary"
-        [disabled]="saving() || !title.trim() || (data.mode === 'create' && selectedChildIds.length === 0)"
-        (click)="save()"
-      >
-        {{ 'common.save' | transloco }}
-      </button>
-    </mat-dialog-actions>
+      <!-- Scrollable Sheet Body -->
+      <div class="sheet-scroll">
+        <!-- Child Selector Pills (Create Mode) -->
+        @if (data.mode === 'create' && children().length > 0) {
+          <div class="field-block">
+            <div class="block-label">{{ 'eventDialog.children' | transloco }}</div>
+            <div class="child-selector-row">
+              @for (child of children(); track child.id) {
+                <button
+                  type="button"
+                  class="child-chip"
+                  [class.selected]="selectedChildIds.includes(child.id)"
+                  [style.--child-color]="child.color"
+                  (click)="toggleChild(child.id)"
+                >
+                  <span class="chip-avatar" [style.background]="child.color">
+                    {{ child.name.slice(0, 1).toUpperCase() }}
+                  </span>
+                  <span>{{ child.name }}</span>
+                  @if (selectedChildIds.includes(child.id)) {
+                    <mat-icon class="check-ic">check_circle</mat-icon>
+                  }
+                </button>
+              }
+            </div>
+          </div>
+        }
+
+        <!-- Visual Event Type Grid -->
+        <div class="field-block">
+          <div class="block-label">{{ 'eventDialog.eventType' | transloco }}</div>
+          <div class="type-grid">
+            @if (kind === 'ONE_TIME') {
+              <button
+                type="button"
+                class="type-tile"
+                [class.selected]="eventTypeId === null"
+                style="--tile-color: #f59e0b"
+                (click)="selectEventType(null)"
+              >
+                <span class="tile-ic" style="background: rgba(245, 158, 11, 0.16); color: #f59e0b">
+                  <mat-icon>auto_awesome</mat-icon>
+                </span>
+                <span class="tile-name">{{ 'eventDialog.freeOneTime' | transloco }}</span>
+              </button>
+            }
+
+            @for (et of filteredEventTypes(); track et.id) {
+              <button
+                type="button"
+                class="type-tile"
+                [class.selected]="eventTypeId === et.id"
+                [class.blocked]="isMilestoneBlocked(et)"
+                [disabled]="isMilestoneBlocked(et)"
+                [style.--tile-color]="et.color"
+                (click)="selectEventType(et)"
+              >
+                <span
+                  class="tile-ic"
+                  [style.background]="et.color + '20'"
+                  [style.color]="et.color"
+                >
+                  <mat-icon>{{ et.icon }}</mat-icon>
+                </span>
+                <span class="tile-name">{{ et.name }}</span>
+                @if (isMilestoneBlocked(et)) {
+                  <span class="done-badge">✓</span>
+                }
+              </button>
+            }
+          </div>
+        </div>
+
+        <!-- Title Input (Prominent for Milestones / Custom, Subtle for Recurring) -->
+        <div class="field-block">
+          <div class="block-label">{{ 'eventDialog.title' | transloco }}</div>
+          <div class="clean-input-wrap">
+            <mat-icon class="input-ic">{{ selectedEventType()?.icon || (kind === 'ONE_TIME' ? 'auto_awesome' : 'edit_note') }}</mat-icon>
+            <input
+              type="text"
+              class="clean-input"
+              [(ngModel)]="title"
+              name="title"
+              [placeholder]="'eventDialog.title' | transloco"
+              required
+            />
+          </div>
+        </div>
+
+        <!-- Quick Time-Travel Bar -->
+        <div class="field-block">
+          <div class="block-header-row">
+            <span class="block-label">{{ 'eventDialog.when' | transloco }}</span>
+            <button
+              type="button"
+              class="micro-link"
+              (click)="showExactTime.set(!showExactTime())"
+            >
+              <mat-icon>schedule</mat-icon>
+              <span>{{ occurredAtLocal | date : 'dd.MM.yyyy · HH:mm' }}</span>
+            </button>
+          </div>
+
+          <div class="time-pills">
+            @for (preset of timeOffsets; track preset.minutes) {
+              <button
+                type="button"
+                class="time-chip"
+                [class.active]="activeOffsetMinutes() === preset.minutes"
+                (click)="applyTimeOffset(preset.minutes)"
+              >
+                {{ preset.minutes === 0 ? ('common.now' | transloco) : preset.label }}
+              </button>
+            }
+            <button
+              type="button"
+              class="time-chip exact-btn"
+              [class.active]="showExactTime()"
+              (click)="showExactTime.set(!showExactTime())"
+            >
+              <mat-icon>calendar_month</mat-icon>
+            </button>
+          </div>
+
+          @if (showExactTime() || kind === 'ONE_TIME' || data.mode === 'edit') {
+            <div class="clean-input-wrap" style="margin-top: 8px">
+              <mat-icon class="input-ic">event</mat-icon>
+              <input
+                type="datetime-local"
+                class="clean-input"
+                [(ngModel)]="occurredAtLocal"
+                (ngModelChange)="activeOffsetMinutes.set(null)"
+                name="occurredAt"
+                required
+              />
+            </div>
+          }
+        </div>
+
+        <!-- Tactile Custom Fields -->
+        @if (selectedEventType()?.fieldDefinitions?.length) {
+          @for (field of selectedEventType()!.fieldDefinitions; track field.key) {
+            <div class="field-block">
+              <div class="block-label">
+                {{ field.label }}
+                @if (field.unit) {
+                  <span class="unit-tag">{{ field.unit }}</span>
+                }
+              </div>
+
+              @if (field.type === 'select' && field.options?.length) {
+                <div class="choice-pills">
+                  @for (opt of field.options; track opt) {
+                    <button
+                      type="button"
+                      class="choice-pill"
+                      [class.selected]="fieldValues[field.key] === opt"
+                      (click)="toggleSelectOption(field.key, opt)"
+                    >
+                      {{ opt }}
+                    </button>
+                  }
+                </div>
+              } @else if (field.type === 'rating') {
+                <div class="rating-bar">
+                  @for (star of [1, 2, 3, 4, 5]; track star) {
+                    <button
+                      type="button"
+                      class="star-btn"
+                      [class.filled]="asNumber(fieldValues[field.key]) >= star"
+                      (click)="toggleRating(field.key, star)"
+                    >
+                      <mat-icon>{{ asNumber(fieldValues[field.key]) >= star ? 'star_rounded' : 'star_border_rounded' }}</mat-icon>
+                      <span>{{ star }}</span>
+                    </button>
+                  }
+                </div>
+              } @else if (field.type === 'boolean') {
+                <button
+                  type="button"
+                  class="bool-toggle-card"
+                  [class.checked]="!!fieldValues[field.key]"
+                  (click)="fieldValues[field.key] = !fieldValues[field.key]"
+                >
+                  <mat-icon>{{ fieldValues[field.key] ? 'check_box' : 'check_box_outline_blank' }}</mat-icon>
+                  <span>{{ field.label }}</span>
+                </button>
+              } @else if (field.type === 'number') {
+                @if (numberPresets(field).length > 0) {
+                  <div class="choice-pills compact-pills">
+                    @for (preset of numberPresets(field); track preset) {
+                      <button
+                        type="button"
+                        class="choice-pill"
+                        [class.selected]="fieldValues[field.key] === preset"
+                        (click)="fieldValues[field.key] = preset"
+                      >
+                        {{ preset }}{{ field.unit ? ' ' + field.unit : '' }}
+                      </button>
+                    }
+                  </div>
+                }
+                <div class="clean-input-wrap">
+                  <input
+                    type="number"
+                    inputmode="decimal"
+                    step="any"
+                    class="clean-input"
+                    [(ngModel)]="fieldValues[field.key]"
+                    [name]="'f_' + field.key"
+                    [placeholder]="field.label"
+                  />
+                  @if (field.unit) {
+                    <span class="input-suffix">{{ field.unit }}</span>
+                  }
+                </div>
+              } @else {
+                <div class="clean-input-wrap">
+                  <input
+                    type="text"
+                    class="clean-input"
+                    [(ngModel)]="fieldValues[field.key]"
+                    [name]="'f_' + field.key"
+                    [placeholder]="field.label"
+                  />
+                </div>
+              }
+            </div>
+          }
+        }
+
+        <!-- Duration Section -->
+        @if (showDuration()) {
+          <div class="field-block">
+            <div class="block-label">{{ 'eventDialog.durationMinutes' | transloco }}</div>
+            <div class="choice-pills compact-pills">
+              @for (d of durationPresets; track d) {
+                <button
+                  type="button"
+                  class="choice-pill"
+                  [class.selected]="durationMinutes === d"
+                  (click)="durationMinutes = durationMinutes === d ? null : d"
+                >
+                  {{ d }} {{ 'common.minutes' | transloco }}
+                </button>
+              }
+            </div>
+            <div class="clean-input-wrap">
+              <mat-icon class="input-ic">timer</mat-icon>
+              <input
+                type="number"
+                inputmode="numeric"
+                min="0"
+                class="clean-input"
+                [(ngModel)]="durationMinutes"
+                name="durationMinutes"
+                placeholder="0"
+              />
+              <span class="input-suffix">{{ 'common.minutes' | transloco }}</span>
+            </div>
+          </div>
+        }
+
+        <!-- Quick Extra Toggles (Duration / Notes / Camera) -->
+        <div class="extras-bar">
+          @if (!showDuration()) {
+            <button type="button" class="extra-pill" (click)="forceShowDuration.set(true)">
+              <mat-icon>timer</mat-icon>
+              <span>+ {{ 'eventDialog.durationMinutes' | transloco }}</span>
+            </button>
+          }
+          @if (!showNotes() && !notes) {
+            <button type="button" class="extra-pill" (click)="showNotes.set(true)">
+              <mat-icon>notes</mat-icon>
+              <span>+ {{ 'eventDialog.notes' | transloco }}</span>
+            </button>
+          }
+          <input #fileInput type="file" accept="image/*" multiple hidden (change)="onFilesSelected($event)" />
+          <button type="button" class="extra-pill accent-pill" (click)="fileInput.click()">
+            <mat-icon>add_a_photo</mat-icon>
+            <span>{{ 'eventDialog.addPhoto' | transloco }}</span>
+          </button>
+        </div>
+
+        @if (showNotes() || notes) {
+          <div class="field-block">
+            <div class="block-label">{{ 'eventDialog.notes' | transloco }}</div>
+            <textarea
+              class="clean-textarea"
+              rows="2"
+              [(ngModel)]="notes"
+              name="notes"
+              [placeholder]="'eventDialog.notesPlaceholder' | transloco"
+            ></textarea>
+          </div>
+        }
+
+        <!-- Live Photo Strip -->
+        @if (existingPhotos().length > 0 || pendingPhotos().length > 0) {
+          <div class="field-block">
+            <div class="block-label">{{ 'eventDialog.photos' | transloco }}</div>
+            <div class="photo-gallery">
+              @for (photo of existingPhotos(); track photo.id) {
+                <div class="photo-tile">
+                  <img [src]="api.photoUrl(photo.id, true)" [alt]="photo.originalName" />
+                  <button type="button" class="photo-remove" (click)="removeExistingPhoto(photo)">
+                    <mat-icon>close</mat-icon>
+                  </button>
+                </div>
+              }
+              @for (item of pendingPhotos(); track item.previewUrl) {
+                <div class="photo-tile pending">
+                  <img [src]="item.previewUrl" [alt]="item.file.name" />
+                  <button type="button" class="photo-remove" (click)="removePendingPhoto($index)">
+                    <mat-icon>close</mat-icon>
+                  </button>
+                </div>
+              }
+            </div>
+          </div>
+        }
+      </div>
+
+      <!-- Sticky Thumb-Zone Action Footer -->
+      <footer class="sheet-footer">
+        <button
+          type="button"
+          class="primary-save-btn"
+          [disabled]="saving() || !title.trim() || (data.mode === 'create' && selectedChildIds.length === 0)"
+          (click)="save()"
+        >
+          <mat-icon>{{ saving() ? 'hourglass_top' : 'check_rounded' }}</mat-icon>
+          <span>{{ 'common.save' | transloco }}</span>
+        </button>
+      </footer>
+    </div>
   `,
   styles: [
     `
-      .dialog-body {
+      .sheet-shell {
         display: flex;
         flex-direction: column;
-        gap: 10px;
-        min-width: min(480px, 82vw);
-        padding-top: 8px;
+        max-height: 88dvh;
+        background: var(--app-card-bg);
+        color: var(--app-text);
       }
-      .kind-row {
+
+      .sheet-handle-bar {
         display: flex;
         justify-content: center;
-        margin-bottom: 6px;
+        padding: 10px 0 4px;
       }
-      .section-label {
-        font-size: 0.85rem;
-        font-weight: 600;
-        margin-bottom: 4px;
+      .sheet-handle {
+        width: 40px;
+        height: 4px;
+        border-radius: 999px;
+        background: var(--app-border-strong);
       }
-      .children-checks {
+
+      .sheet-header {
         display: flex;
-        flex-wrap: wrap;
-        gap: 12px;
-        margin-bottom: 8px;
-      }
-      .two-col {
-        display: grid;
-        grid-template-columns: 1fr 1fr;
+        align-items: center;
+        justify-content: space-between;
         gap: 10px;
+        padding: 6px 18px 12px;
+        border-bottom: 1px solid var(--app-border);
       }
-      .custom-fields {
+
+      .kind-pills {
+        display: inline-flex;
+        padding: 4px;
+        border-radius: 16px;
+        background: var(--app-surface);
+        border: 1px solid var(--app-border);
+        gap: 4px;
+      }
+      .kind-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 8px 14px;
+        border-radius: 12px;
+        border: none;
+        background: transparent;
+        color: var(--app-muted);
+        font: inherit;
+        font-size: 0.85rem;
+        font-weight: 700;
+        cursor: pointer;
+        transition: all 160ms ease;
+
+        mat-icon { font-size: 18px; width: 18px; height: 18px; }
+
+        &.active {
+          background: var(--app-card-bg);
+          color: var(--app-primary);
+          box-shadow: var(--app-shadow-sm);
+        }
+        &.milestone.active {
+          color: var(--app-accent);
+        }
+      }
+
+      .close-orb {
+        width: 38px;
+        height: 38px;
+        border-radius: 50%;
+        border: 1px solid var(--app-border);
+        background: var(--app-surface);
+        color: var(--app-muted);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        transition: transform 140ms ease, color 140ms ease;
+
+        &:active { transform: scale(0.92); }
+      }
+
+      .sheet-scroll {
+        flex: 1;
+        overflow-y: auto;
+        padding: 16px 18px;
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+      }
+
+      .field-block {
         display: flex;
         flex-direction: column;
         gap: 8px;
       }
-      .photo-thumbs {
+      .block-header-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      .block-label {
+        font-size: 0.78rem;
+        font-weight: 800;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        color: var(--app-muted);
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .unit-tag {
+        padding: 1px 7px;
+        border-radius: 999px;
+        background: var(--app-pill-bg);
+        color: var(--app-primary);
+        text-transform: none;
+        font-size: 0.74rem;
+      }
+
+      .micro-link {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        border: none;
+        background: transparent;
+        color: var(--app-primary);
+        font: inherit;
+        font-size: 0.8rem;
+        font-weight: 700;
+        cursor: pointer;
+        padding: 2px 6px;
+        border-radius: 8px;
+        mat-icon { font-size: 15px; width: 15px; height: 15px; }
+      }
+
+      /* Child Selector */
+      .child-selector-row {
         display: flex;
         flex-wrap: wrap;
         gap: 8px;
-        margin-bottom: 8px;
       }
-      .thumb-item {
+      .child-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 6px 14px 6px 6px;
+        border-radius: 999px;
+        border: 1.5px solid var(--app-border);
+        background: var(--app-surface);
+        color: var(--app-text);
+        font: inherit;
+        font-size: 0.88rem;
+        font-weight: 700;
+        cursor: pointer;
+        transition: all 150ms ease;
+
+        &.selected {
+          border-color: var(--child-color, var(--app-primary));
+          background: color-mix(in srgb, var(--child-color, var(--app-primary)) 12%, var(--app-card-bg));
+        }
+        &:active { transform: scale(0.96); }
+      }
+      .chip-avatar {
+        width: 28px;
+        height: 28px;
+        border-radius: 50%;
+        color: #fff;
+        font-size: 0.82rem;
+        font-weight: 800;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .check-ic {
+        font-size: 18px;
+        width: 18px;
+        height: 18px;
+        color: var(--child-color, var(--app-primary));
+      }
+
+      /* Visual Event Type Grid */
+      .type-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+        gap: 8px;
+      }
+      .type-tile {
         position: relative;
-        width: 76px;
-        height: 76px;
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        padding: 9px 11px;
+        border-radius: 16px;
+        border: 1.5px solid var(--app-border);
+        background: var(--app-surface);
+        color: var(--app-text);
+        font: inherit;
+        font-size: 0.83rem;
+        font-weight: 700;
+        text-align: left;
+        cursor: pointer;
+        transition: all 150ms ease;
+
+        &:active:not(:disabled) { transform: scale(0.96); }
+
+        &.selected {
+          border-color: var(--tile-color, var(--app-primary));
+          background: color-mix(in srgb, var(--tile-color, var(--app-primary)) 12%, var(--app-card-bg));
+          box-shadow: 0 4px 14px rgba(0, 0, 0, 0.06);
+        }
+
+        &.blocked {
+          opacity: 0.48;
+          cursor: not-allowed;
+        }
+      }
+      .tile-ic {
+        width: 34px;
+        height: 34px;
+        border-radius: 11px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+        mat-icon { font-size: 19px; width: 19px; height: 19px; }
+      }
+      .tile-name {
+        flex: 1;
+        min-width: 0;
+        line-height: 1.2;
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+      }
+      .done-badge {
+        font-size: 0.72rem;
+        font-weight: 800;
+        padding: 2px 6px;
+        border-radius: 999px;
+        background: var(--app-gold-soft);
+        color: var(--app-accent);
+      }
+
+      /* Time-Travel Pills */
+      .time-pills {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      .time-chip {
+        flex: 1 1 auto;
+        min-height: 38px;
+        padding: 6px 11px;
+        border-radius: 12px;
+        border: 1px solid var(--app-border);
+        background: var(--app-surface);
+        color: var(--app-text);
+        font: inherit;
+        font-size: 0.83rem;
+        font-weight: 700;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        transition: all 140ms ease;
+
+        mat-icon { font-size: 18px; width: 18px; height: 18px; }
+
+        &.active {
+          background: var(--app-primary);
+          border-color: var(--app-primary);
+          color: #fff;
+        }
+        &:active { transform: scale(0.95); }
+      }
+      .exact-btn { flex: 0 0 42px; }
+
+      /* Clean Tactile Inputs */
+      .clean-input-wrap {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-height: 46px;
+        padding: 0 14px;
+        border-radius: 15px;
+        background: var(--app-surface);
+        border: 1.5px solid var(--app-border);
+        transition: border-color 150ms ease;
+
+        &:focus-within {
+          border-color: var(--app-primary);
+          background: var(--app-card-bg);
+        }
+      }
+      .input-ic {
+        font-size: 20px;
+        width: 20px;
+        height: 20px;
+        color: var(--app-muted);
+      }
+      .clean-input {
+        flex: 1;
+        min-width: 0;
+        border: none;
+        outline: none;
+        background: transparent;
+        color: var(--app-text);
+        font: inherit;
+        font-size: 0.96rem;
+        font-weight: 600;
+        padding: 10px 0;
+      }
+      .input-suffix {
+        font-size: 0.84rem;
+        font-weight: 700;
+        color: var(--app-muted);
+      }
+      .clean-textarea {
+        width: 100%;
+        padding: 12px 14px;
+        border-radius: 15px;
+        background: var(--app-surface);
+        border: 1.5px solid var(--app-border);
+        color: var(--app-text);
+        font: inherit;
+        font-size: 0.94rem;
+        resize: vertical;
+        outline: none;
+
+        &:focus {
+          border-color: var(--app-primary);
+          background: var(--app-card-bg);
+        }
+      }
+
+      /* Custom Field Choice Pills & Rating */
+      .choice-pills {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+      .compact-pills {
+        margin-bottom: 4px;
+      }
+      .choice-pill {
+        padding: 9px 15px;
+        border-radius: 13px;
+        border: 1.5px solid var(--app-border);
+        background: var(--app-surface);
+        color: var(--app-text);
+        font: inherit;
+        font-size: 0.86rem;
+        font-weight: 700;
+        cursor: pointer;
+        transition: all 140ms ease;
+
+        &.selected {
+          background: var(--app-primary);
+          border-color: var(--app-primary);
+          color: #fff;
+        }
+        &:active { transform: scale(0.95); }
+      }
+
+      .rating-bar {
+        display: grid;
+        grid-template-columns: repeat(5, 1fr);
+        gap: 8px;
+      }
+      .star-btn {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 2px;
+        padding: 8px 4px;
+        border-radius: 14px;
+        border: 1.5px solid var(--app-border);
+        background: var(--app-surface);
+        color: var(--app-muted);
+        font: inherit;
+        font-size: 0.75rem;
+        font-weight: 700;
+        cursor: pointer;
+        transition: all 140ms ease;
+
+        &.filled {
+          border-color: var(--app-accent-warm);
+          background: var(--app-gold-soft);
+          color: var(--app-accent);
+        }
+        &:active { transform: scale(0.94); }
+      }
+
+      .bool-toggle-card {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 12px 14px;
+        border-radius: 15px;
+        border: 1.5px solid var(--app-border);
+        background: var(--app-surface);
+        color: var(--app-text);
+        font: inherit;
+        font-size: 0.92rem;
+        font-weight: 700;
+        cursor: pointer;
+
+        &.checked {
+          border-color: var(--app-primary);
+          background: var(--app-primary-soft);
+          color: var(--app-primary);
+        }
+      }
+
+      /* Extras & Photos */
+      .extras-bar {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+      .extra-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 8px 13px;
+        border-radius: 999px;
+        border: 1px dashed var(--app-border-strong);
+        background: transparent;
+        color: var(--app-muted);
+        font: inherit;
+        font-size: 0.82rem;
+        font-weight: 700;
+        cursor: pointer;
+        transition: all 140ms ease;
+
+        mat-icon { font-size: 17px; width: 17px; height: 17px; }
+
+        &:hover { border-color: var(--app-primary); color: var(--app-primary); }
+        &.accent-pill {
+          border-style: solid;
+          background: var(--app-primary-soft);
+          border-color: transparent;
+          color: var(--app-primary);
+        }
+      }
+
+      .photo-gallery {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+      }
+      .photo-tile {
+        position: relative;
+        width: 78px;
+        height: 78px;
+        border-radius: 14px;
+        overflow: hidden;
+        border: 1px solid var(--app-border);
+
         img {
           width: 100%;
           height: 100%;
           object-fit: cover;
-          border-radius: 8px;
-        }
-        .del-btn {
-          position: absolute;
-          top: -8px;
-          right: -8px;
-          background: rgba(0, 0, 0, 0.65);
-          color: #fff;
-          transform: scale(0.75);
+          display: block;
         }
       }
-      .thumb-chip {
+      .photo-remove {
+        position: absolute;
+        top: 4px;
+        right: 4px;
+        width: 24px;
+        height: 24px;
+        border-radius: 50%;
+        border: none;
+        background: rgba(0, 0, 0, 0.68);
+        color: #fff;
         display: inline-flex;
         align-items: center;
-        gap: 4px;
-        padding: 4px 8px;
-        border-radius: 8px;
-        border: 1px solid var(--app-border);
-        font-size: 0.85rem;
+        justify-content: center;
+        cursor: pointer;
+        mat-icon { font-size: 15px; width: 15px; height: 15px; }
       }
-      @media (max-width: 560px) {
-        .two-col {
-          grid-template-columns: 1fr;
+
+      .sheet-footer {
+        padding: 12px 18px calc(14px + env(safe-area-inset-bottom, 0px));
+        border-top: 1px solid var(--app-border);
+        background: var(--app-card-bg);
+      }
+      .primary-save-btn {
+        width: 100%;
+        height: 52px;
+        border-radius: 18px;
+        border: none;
+        background: var(--app-gradient-orb);
+        color: #fff;
+        font: inherit;
+        font-size: 1rem;
+        font-weight: 800;
+        letter-spacing: -0.01em;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        cursor: pointer;
+        box-shadow: 0 10px 26px rgba(var(--app-primary-rgb), 0.3);
+        transition: transform 140ms ease, opacity 140ms ease;
+
+        &:active:not(:disabled) { transform: scale(0.98); }
+        &:disabled { opacity: 0.45; cursor: not-allowed; box-shadow: none; }
+      }
+
+      @media (max-width: 420px) {
+        .type-grid {
+          grid-template-columns: repeat(2, 1fr);
         }
       }
     `,
   ],
 })
-export class EventDialogComponent implements OnInit {
+export class EventDialogComponent implements OnInit, OnDestroy {
   readonly data = inject<EventDialogData>(MAT_DIALOG_DATA);
   readonly dialogRef = inject(MatDialogRef<EventDialogComponent>);
   readonly api = inject(ApiService);
@@ -299,8 +953,25 @@ export class EventDialogComponent implements OnInit {
   readonly children = signal<ChildDto[]>([]);
   readonly eventTypes = signal<EventTypeDto[]>([]);
   readonly existingPhotos = signal<EventPhotoDto[]>([]);
+  readonly pendingPhotos = signal<PendingPhotoPreview[]>([]);
   readonly completedMilestones = signal<Set<string>>(new Set());
   readonly saving = signal(false);
+
+  readonly activeOffsetMinutes = signal<number | null>(0);
+  readonly showExactTime = signal(false);
+  readonly forceShowDuration = signal(false);
+  readonly showNotes = signal(false);
+
+  readonly timeOffsets = [
+    { minutes: 0, label: 'Jetzt' },
+    { minutes: 5, label: '-5m' },
+    { minutes: 15, label: '-15m' },
+    { minutes: 30, label: '-30m' },
+    { minutes: 60, label: '-1h' },
+    { minutes: 120, label: '-2h' },
+  ];
+
+  readonly durationPresets = [10, 15, 30, 45, 60, 90];
 
   kind: EventKind = 'RECURRING';
   selectedChildIds: string[] = [];
@@ -310,7 +981,6 @@ export class EventDialogComponent implements OnInit {
   durationMinutes: number | null = null;
   notes = '';
   fieldValues: EventFieldValues = {};
-  pendingFiles: File[] = [];
 
   async ngOnInit() {
     const [kids, types] = await Promise.all([
@@ -331,13 +1001,27 @@ export class EventDialogComponent implements OnInit {
       this.notes = e.notes ?? '';
       this.fieldValues = { ...(e.fieldValues || {}) };
       this.existingPhotos.set([...(e.photos || [])]);
+      this.activeOffsetMinutes.set(null);
+      this.showExactTime.set(true);
+      if (this.notes) this.showNotes.set(true);
+      if (this.durationMinutes !== null) this.forceShowDuration.set(true);
     } else {
       this.kind = this.data.preselectedKind ?? 'RECURRING';
       if (this.data.preselectedChildId) {
         this.selectedChildIds = [this.data.preselectedChildId];
-      } else if (kids.length === 1) {
+      } else if (kids.length >= 1) {
         this.selectedChildIds = [kids[0].id];
       }
+
+      if (this.data.prefilledOccurredAt) {
+        this.occurredAtLocal = toDatetimeLocal(this.data.prefilledOccurredAt);
+        this.activeOffsetMinutes.set(null);
+      }
+      if (this.data.prefilledDurationMinutes !== undefined) {
+        this.durationMinutes = this.data.prefilledDurationMinutes;
+        this.forceShowDuration.set(true);
+      }
+
       if (this.data.preselectedEventTypeId) {
         this.eventTypeId = this.data.preselectedEventTypeId;
         const found = types.find((t) => t.id === this.eventTypeId);
@@ -345,10 +1029,22 @@ export class EventDialogComponent implements OnInit {
           this.kind = found.kind;
           this.title = found.name;
         }
+      } else if (this.kind === 'RECURRING') {
+        const firstRecurring = types.find((t) => t.kind === 'RECURRING');
+        if (firstRecurring) {
+          this.eventTypeId = firstRecurring.id;
+          this.title = firstRecurring.name;
+        }
       }
     }
 
     await this.refreshCompletedMilestones();
+  }
+
+  ngOnDestroy(): void {
+    for (const p of this.pendingPhotos()) {
+      URL.revokeObjectURL(p.previewUrl);
+    }
   }
 
   filteredEventTypes(): EventTypeDto[] {
@@ -359,11 +1055,82 @@ export class EventDialogComponent implements OnInit {
     return this.eventTypes().find((t) => t.id === this.eventTypeId) ?? null;
   }
 
-  async toggleChild(id: string, checked: boolean) {
-    if (checked) {
-      if (!this.selectedChildIds.includes(id)) this.selectedChildIds.push(id);
+  showDuration(): boolean {
+    return (
+      this.forceShowDuration() ||
+      this.durationMinutes !== null ||
+      Boolean(this.selectedEventType()?.hasDuration)
+    );
+  }
+
+  setKind(nextKind: EventKind) {
+    if (this.kind === nextKind) return;
+    this.kind = nextKind;
+    const current = this.selectedEventType();
+    if (current && current.kind !== nextKind) {
+      this.eventTypeId = null;
+      this.fieldValues = {};
+      if (nextKind === 'RECURRING') {
+        const first = this.filteredEventTypes()[0];
+        if (first) {
+          this.eventTypeId = first.id;
+          this.title = first.name;
+        }
+      } else {
+        this.title = '';
+      }
+    }
+  }
+
+  selectEventType(et: EventTypeDto | null) {
+    if (!et) {
+      this.eventTypeId = null;
+      this.fieldValues = {};
+      if (this.data.mode === 'create') {
+        this.title = '';
+      }
+      return;
+    }
+    if (this.isMilestoneBlocked(et)) return;
+    this.eventTypeId = et.id;
+    this.fieldValues = {};
+    if (this.data.mode === 'create' || !this.title.trim()) {
+      this.title = et.name;
+    }
+  }
+
+  applyTimeOffset(minutesAgo: number) {
+    this.activeOffsetMinutes.set(minutesAgo);
+    const target = new Date(Date.now() - minutesAgo * 60_000);
+    this.occurredAtLocal = toDatetimeLocal(target.toISOString());
+  }
+
+  toggleSelectOption(key: string, opt: string) {
+    this.fieldValues[key] = this.fieldValues[key] === opt ? null : opt;
+  }
+
+  asNumber(val: unknown): number {
+    return typeof val === 'number' ? val : Number(val) || 0;
+  }
+
+  toggleRating(key: string, star: number) {
+    this.fieldValues[key] = this.fieldValues[key] === star ? null : star;
+  }
+
+  numberPresets(field: EventFieldDefinition): number[] {
+    const u = (field.unit || '').toLowerCase();
+    if (u === 'ml') return [60, 90, 120, 150, 180, 210];
+    if (u === '°c' || u === 'c') return [36.8, 37.5, 38.0, 38.5, 39.0];
+    return [];
+  }
+
+  async toggleChild(id: string) {
+    if (this.selectedChildIds.includes(id)) {
+      if (this.selectedChildIds.length > 1) {
+        this.selectedChildIds = this.selectedChildIds.filter((x) => x !== id);
+      }
     } else {
-      this.selectedChildIds = this.selectedChildIds.filter((x) => x !== id);
+      this.selectedChildIds = [...this.selectedChildIds, id];
     }
     await this.refreshCompletedMilestones();
   }
@@ -383,29 +1150,25 @@ export class EventDialogComponent implements OnInit {
     return this.completedMilestones().has(et.id);
   }
 
-  onKindChange() {
-    const current = this.selectedEventType();
-    if (current && current.kind !== this.kind) {
-      this.eventTypeId = null;
-      this.fieldValues = {};
-    }
-  }
-
-  onEventTypeChange() {
-    const et = this.selectedEventType();
-    if (et && !this.title.trim()) {
-      this.title = et.name;
-    } else if (et && this.data.mode === 'create') {
-      this.title = et.name;
-    }
-  }
-
   onFilesSelected(evt: Event) {
     const input = evt.target as HTMLInputElement;
     if (input.files) {
-      this.pendingFiles.push(...Array.from(input.files));
+      const additions: PendingPhotoPreview[] = Array.from(input.files).map((file) => ({
+        file,
+        previewUrl: URL.createObjectURL(file),
+      }));
+      this.pendingPhotos.update((prev) => [...prev, ...additions]);
       input.value = '';
     }
+  }
+
+  removePendingPhoto(index: number) {
+    this.pendingPhotos.update((list) => {
+      const copy = [...list];
+      const [removed] = copy.splice(index, 1);
+      if (removed) URL.revokeObjectURL(removed.previewUrl);
+      return copy;
+    });
   }
 
   async removeExistingPhoto(photo: EventPhotoDto) {
@@ -416,10 +1179,14 @@ export class EventDialogComponent implements OnInit {
   async save() {
     this.saving.set(true);
     try {
-      const isoDate = new Date(this.occurredAtLocal).toISOString();
+      const isoDate =
+        this.activeOffsetMinutes() === 0
+          ? new Date().toISOString()
+          : new Date(this.occurredAtLocal).toISOString();
+
       const cleanedFields: EventFieldValues = {};
       for (const [k, v] of Object.entries(this.fieldValues)) {
-        if (v !== '' && v !== undefined) cleanedFields[k] = v;
+        if (v !== '' && v !== undefined && v !== null) cleanedFields[k] = v;
       }
 
       if (this.data.mode === 'edit' && this.data.event) {
@@ -434,8 +1201,8 @@ export class EventDialogComponent implements OnInit {
             fieldValues: cleanedFields,
           }),
         );
-        for (const file of this.pendingFiles) {
-          await firstValueFrom(this.api.uploadEventPhoto(this.data.event.id, file));
+        for (const item of this.pendingPhotos()) {
+          await firstValueFrom(this.api.uploadEventPhoto(this.data.event.id, item.file));
         }
       } else {
         const created = await firstValueFrom(
@@ -451,8 +1218,8 @@ export class EventDialogComponent implements OnInit {
           }),
         );
         for (const ev of created) {
-          for (const file of this.pendingFiles) {
-            await firstValueFrom(this.api.uploadEventPhoto(ev.id, file));
+          for (const item of this.pendingPhotos()) {
+            await firstValueFrom(this.api.uploadEventPhoto(ev.id, item.file));
           }
         }
       }

@@ -19,6 +19,6 @@ export class OidcDoneComponent implements OnInit {
 
   async ngOnInit() {
     const ok = await this.auth.tryRefresh();
-    await this.router.navigateByUrl(ok ? '/timeline' : '/login?authError=oidc_failed');
+    await this.router.navigateByUrl(ok ? '/dashboard' : '/login?authError=oidc_failed');
   }
 }

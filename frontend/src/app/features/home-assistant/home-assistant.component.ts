@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { Component, inject, OnInit, signal } from '@angular/core';
+import { Component, inject, input, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
@@ -43,10 +43,12 @@ import { AuthService } from '../../core/auth.service';
     MatSnackBarModule,
   ],
   template: `
-    <div class="page-container">
-      <div class="page-header">
-        <h1>{{ 'ha.title' | transloco }}</h1>
-      </div>
+    <div [class.page-container]="!embedded()">
+      @if (!embedded()) {
+        <div class="page-header">
+          <h1>{{ 'ha.title' | transloco }}</h1>
+        </div>
+      }
 
       <mat-tab-group>
         <!-- Tab 1: HA Triggers / Presets -->
@@ -290,6 +292,7 @@ import { AuthService } from '../../core/auth.service';
   ],
 })
 export class HomeAssistantComponent implements OnInit {
+  readonly embedded = input(false);
   readonly auth = inject(AuthService);
   private readonly api = inject(ApiService);
   private readonly snack = inject(MatSnackBar);

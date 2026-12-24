@@ -107,7 +107,7 @@ export class SetupComponent implements OnInit {
     this.auth.setupAdmin(this.email, this.displayName, this.password).subscribe({
       next: () => {
         this.loading.set(false);
-        this.router.navigateByUrl('/timeline');
+        this.router.navigateByUrl('/dashboard');
       },
       error: (err) => {
         this.loading.set(false);

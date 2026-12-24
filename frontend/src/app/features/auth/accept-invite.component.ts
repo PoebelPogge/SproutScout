@@ -68,7 +68,7 @@ export class AcceptInviteComponent {
     this.auth.acceptInvite(token, this.password, this.displayName || undefined).subscribe({
       next: () => {
         this.loading.set(false);
-        this.router.navigateByUrl('/timeline');
+        this.router.navigateByUrl('/dashboard');
       },
       error: (err) => {
         this.loading.set(false);

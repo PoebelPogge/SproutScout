@@ -2,9 +2,10 @@
   "name": "SproutScout",
   "short_name": "SproutScout",
   "description": "Childhood event tracking logbook with Home Assistant MQTT integration",
-  "theme_color": "#006a6a",
-  "background_color": "#f4f8f9",
+  "theme_color": "#0d9488",
+  "background_color": "#f5f4f0",
   "display": "standalone",
+  "orientation": "portrait",
   "scope": "/",
   "start_url": "/",
   "icons": [
