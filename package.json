@@ -17,6 +17,7 @@
     "prisma:generate": "npm run prisma:generate --workspace=@sproutscout/backend",
     "prisma:migrate": "npm run prisma:migrate --workspace=@sproutscout/backend",
     "prisma:seed": "npm run prisma:seed --workspace=@sproutscout/backend",
-    "test:backend": "npm run test --workspace=@sproutscout/backend"
+    "test:backend": "npm run test --workspace=@sproutscout/backend",
+    "version:sync": "node scripts/sync-version.js"
   }
 }
