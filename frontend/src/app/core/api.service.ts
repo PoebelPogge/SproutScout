@@ -152,7 +152,7 @@ export class ApiService {
       from?: string;
       to?: string;
       search?: string;
-    },
+    } = {},
   ): string {
     const q = new URLSearchParams();
     Object.entries(filters).forEach(([k, v]) => {

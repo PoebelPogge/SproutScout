@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { Component, computed, effect, inject, OnInit, signal } from '@angular/core';
+import { Component, computed, DestroyRef, effect, ElementRef, inject, OnInit, signal } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatDialog, MatDialogModule } from '@angular/material/dialog';
@@ -39,7 +39,13 @@ import { EventDialogComponent, EventDialogData } from '../events/event-dialog.co
     MatTooltipModule,
   ],
   template: `
-    <div class="page-container cockpit-page">
+    <div
+      class="page-container cockpit-page"
+      (touchstart)="onTouchStart($event)"
+      (touchmove)="onTouchMove($event)"
+      (touchend)="onTouchEnd($event)"
+      (touchcancel)="onTouchCancel()"
+    >
       @if (loading() && summaries().length === 0) {
         <div class="center-spin"><mat-spinner diameter="38" /></div>
       } @else if (summaries().length === 0) {
@@ -59,7 +65,11 @@ import { EventDialogComponent, EventDialogData } from '../events/event-dialog.co
         </div>
       } @else {
         <!-- Greeting & Compact Rhythm Header -->
-        <section class="cockpit-greeting">
+        <section
+          class="cockpit-greeting"
+          [class.slide-in-right]="slideDirection() === 'right'"
+          [class.slide-in-left]="slideDirection() === 'left'"
+        >
           <div class="greet-copy">
             <span class="greet-eyebrow">{{ greetingKey() | transloco }}{{ firstName() ? ', ' + firstName() : '' }}</span>
             <h1>
@@ -87,6 +97,7 @@ import { EventDialogComponent, EventDialogData } from '../events/event-dialog.co
               <button
                 type="button"
                 class="orbit-pill"
+                [attr.data-child-id]="s.child.id"
                 [class.active]="activeChildId() === s.child.id"
                 [style.--c-color]="s.child.color"
                 (click)="selectChild(s.child.id)"
@@ -100,6 +111,7 @@ import { EventDialogComponent, EventDialogData } from '../events/event-dialog.co
             <button
               type="button"
               class="orbit-pill"
+              data-child-id="__ALL__"
               [class.active]="activeChildId() === '__ALL__'"
               (click)="selectChild('__ALL__')"
             >
@@ -157,25 +169,46 @@ import { EventDialogComponent, EventDialogData } from '../events/event-dialog.co
           </section>
         }
 
-        <!-- Visible Child Pad(s) -->
-        @for (summary of visibleSummaries(); track summary.child.id) {
-          <section class="launchpad-section">
-            @if (visibleSummaries().length > 1) {
-              <div class="multi-child-header">
-                <span class="mini-avatar" [style.background]="summary.child.color">
-                  {{ summary.child.name.slice(0, 1).toUpperCase() }}
-                </span>
-                <h2>{{ summary.child.name }}</h2>
-                <span class="muted">{{ formatAge(summary.child.birthDate) }}</span>
-              </div>
-            }
+        <!-- Visible Child Pad(s) with Mobile Horizontal Swipe Stage -->
+        <div class="swipe-viewport">
+          <div
+            class="swipe-stage"
+            [class.is-dragging]="isDraggingSwipe()"
+            [style.transform]="swipeTransform()"
+            [style.opacity]="swipeOpacity()"
+          >
+            @for (summary of visibleSummaries(); track summary.child.id) {
+              <section
+                class="launchpad-section"
+                [class.slide-in-right]="slideDirection() === 'right'"
+                [class.slide-in-left]="slideDirection() === 'left'"
+              >
+                @if (visibleSummaries().length > 1) {
+                  <div class="multi-child-header">
+                    <span class="mini-avatar" [style.background]="summary.child.color">
+                      {{ summary.child.name.slice(0, 1).toUpperCase() }}
+                    </span>
+                    <h2>{{ summary.child.name }}</h2>
+                    <span class="muted">{{ formatAge(summary.child.birthDate) }}</span>
+                  </div>
+                }
 
-            @if (auth.canWrite()) {
-              <div class="hint-strip">
-                <mat-icon>touch_app</mat-icon>
-                <span>{{ 'dashboard.tapHint' | transloco }}</span>
-              </div>
-            }
+                @if (auth.canWrite() || (summaries().length > 1 && focusedSummary())) {
+                  <div class="hint-row">
+                    @if (auth.canWrite()) {
+                      <div class="hint-strip">
+                        <mat-icon>touch_app</mat-icon>
+                        <span>{{ 'dashboard.tapHint' | transloco }}</span>
+                      </div>
+                    }
+                    @if (summaries().length > 1 && focusedSummary()) {
+                      <div class="swipe-hint-pill">
+                        <mat-icon>swap_horiz</mat-icon>
+                        <span>{{ 'dashboard.swipeHint' | transloco }}</span>
+                      </div>
+                    }
+                  </div>
+                }
 
             <!-- Tactile Bento Launchpad Grid -->
             <div class="bento-launchpad">
@@ -307,7 +340,9 @@ import { EventDialogComponent, EventDialogData } from '../events/event-dialog.co
               </div>
             </div>
           </section>
-        }
+            }
+          </div>
+        </div>
       }
     </div>
   `,
@@ -383,6 +418,7 @@ import { EventDialogComponent, EventDialogData } from '../events/event-dialog.co
         justify-content: space-between;
         gap: 12px;
         padding: 4px 2px 0;
+        touch-action: pan-y;
       }
       .greet-eyebrow {
         font-size: 0.82rem;
@@ -598,6 +634,51 @@ import { EventDialogComponent, EventDialogData } from '../events/event-dialog.co
         mat-icon { font-size: 17px; width: 17px; height: 17px; }
       }
 
+      /* Mobile Horizontal Swipe Stage */
+      .swipe-viewport {
+        margin: -8px -14px;
+        padding: 8px 14px;
+        overflow-x: clip;
+      }
+      .swipe-stage {
+        transition:
+          transform 210ms cubic-bezier(0.22, 1, 0.36, 1),
+          opacity 210ms ease;
+
+        &.is-dragging {
+          transition: none;
+          will-change: transform, opacity;
+        }
+      }
+
+      .slide-in-right {
+        animation: child-slide-from-right 230ms cubic-bezier(0.22, 1, 0.36, 1);
+      }
+      .slide-in-left {
+        animation: child-slide-from-left 230ms cubic-bezier(0.22, 1, 0.36, 1);
+      }
+
+      @keyframes child-slide-from-right {
+        from {
+          opacity: 0.35;
+          transform: translate3d(34px, 0, 0);
+        }
+        to {
+          opacity: 1;
+          transform: translate3d(0, 0, 0);
+        }
+      }
+      @keyframes child-slide-from-left {
+        from {
+          opacity: 0.35;
+          transform: translate3d(-34px, 0, 0);
+        }
+        to {
+          opacity: 1;
+          transform: translate3d(0, 0, 0);
+        }
+      }
+
       /* Launchpad Section */
       .launchpad-section {
         display: flex;
@@ -627,6 +708,15 @@ import { EventDialogComponent, EventDialogData } from '../events/event-dialog.co
         justify-content: center;
       }
 
+      .hint-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px 10px;
+        touch-action: pan-y;
+      }
+
       .hint-strip {
         display: inline-flex;
         align-items: center;
@@ -638,11 +728,32 @@ import { EventDialogComponent, EventDialogData } from '../events/event-dialog.co
         mat-icon { font-size: 15px; width: 15px; height: 15px; color: var(--app-primary); }
       }
 
+      .swipe-hint-pill {
+        display: none;
+        align-items: center;
+        gap: 4px;
+        padding: 3px 9px;
+        border-radius: 999px;
+        background: var(--app-surface-2);
+        color: var(--app-muted);
+        font-size: 0.71rem;
+        font-weight: 700;
+        white-space: nowrap;
+        mat-icon { font-size: 14px; width: 14px; height: 14px; color: var(--app-primary); }
+      }
+
+      @media (max-width: 768px), (hover: none) and (pointer: coarse) {
+        .swipe-hint-pill {
+          display: inline-flex;
+        }
+      }
+
       /* Tactile Bento Launchpad */
       .bento-launchpad {
         display: grid;
         grid-template-columns: repeat(2, minmax(0, 1fr));
         gap: 12px;
+        touch-action: pan-y;
       }
       @media (min-width: 720px) {
         .bento-launchpad {
@@ -931,6 +1042,15 @@ import { EventDialogComponent, EventDialogData } from '../events/event-dialog.co
           border-radius: 22px;
         }
       }
+
+      @media (prefers-reduced-motion: reduce) {
+        .slide-in-right,
+        .slide-in-left,
+        .swipe-stage {
+          animation: none !important;
+          transition: none !important;
+        }
+      }
     `,
   ],
 })
@@ -941,10 +1061,37 @@ export class DashboardComponent implements OnInit {
   private readonly dialog = inject(MatDialog);
   private readonly snack = inject(MatSnackBar);
   private readonly transloco = inject(TranslocoService);
+  private readonly elRef = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly destroyRef = inject(DestroyRef);
 
   readonly loading = signal(true);
   readonly summaries = signal<DashboardChildSummaryDto[]>([]);
   readonly justLoggedKey = signal<string | null>(null);
+
+  // Mobile horizontal swipe state
+  readonly isDraggingSwipe = signal(false);
+  readonly isSwipeActive = signal(false);
+  readonly swipeOffsetX = signal(0);
+  readonly slideDirection = signal<'left' | 'right' | null>(null);
+
+  readonly swipeTransform = computed(() =>
+    this.isSwipeActive() ? `translate3d(${this.swipeOffsetX()}px, 0, 0)` : null,
+  );
+  readonly swipeOpacity = computed(() =>
+    this.isSwipeActive()
+      ? String(Math.max(0.68, 1 - Math.abs(this.swipeOffsetX()) / 340))
+      : null,
+  );
+
+  private touchStartX = 0;
+  private touchStartY = 0;
+  private touchLastX = 0;
+  private touchStartTime = 0;
+  private touchTracking = false;
+  private swipeAxis: 'x' | 'y' | null = null;
+  private suppressClicksUntil = 0;
+  private slideClearTimer: ReturnType<typeof setTimeout> | null = null;
+  private springCleanupTimer: ReturnType<typeof setTimeout> | null = null;
 
   readonly activeChildId = computed(() => {
     const list = this.summaries();
@@ -983,6 +1130,20 @@ export class DashboardComponent implements OnInit {
         this.load();
       }
     });
+
+    const host = this.elRef.nativeElement;
+    const captureClick = (e: MouseEvent) => {
+      if (Date.now() < this.suppressClicksUntil) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    };
+    host.addEventListener('click', captureClick, true);
+    this.destroyRef.onDestroy(() => {
+      host.removeEventListener('click', captureClick, true);
+      if (this.slideClearTimer) clearTimeout(this.slideClearTimer);
+      if (this.springCleanupTimer) clearTimeout(this.springCleanupTimer);
+    });
   }
 
   async ngOnInit() {
@@ -1001,8 +1162,219 @@ export class DashboardComponent implements OnInit {
     return summary.recurringItems.reduce((acc, it) => acc + (it.todayCount || 0), 0);
   }
 
-  selectChild(childId: string) {
+  selectChild(childId: string, explicitSlideDir?: 'left' | 'right') {
+    const prevId = this.activeChildId();
+    if (prevId === childId) return;
+
+    let dir: 'left' | 'right' | null = explicitSlideDir ?? null;
+    if (!dir && prevId !== '__ALL__' && childId !== '__ALL__') {
+      const list = this.summaries();
+      const prevIdx = list.findIndex((s) => s.child.id === prevId);
+      const nextIdx = list.findIndex((s) => s.child.id === childId);
+      if (prevIdx !== -1 && nextIdx !== -1) {
+        dir = nextIdx > prevIdx ? 'right' : 'left';
+      }
+    }
+
+    if (dir) {
+      this.triggerSlide(dir);
+    }
     this.tracker.setSelectedChild(childId);
+    this.scrollOrbitPillIntoView(childId);
+  }
+
+  stepChild(step: 1 | -1) {
+    const list = this.summaries();
+    if (list.length < 2) return;
+
+    const currentId = this.activeChildId();
+    const currentIdx = list.findIndex((s) => s.child.id === currentId);
+
+    const nextIdx =
+      currentIdx === -1
+        ? step === 1
+          ? 0
+          : list.length - 1
+        : (currentIdx + step + list.length) % list.length;
+
+    const targetId = list[nextIdx].child.id;
+    this.selectChild(targetId, step === 1 ? 'right' : 'left');
+  }
+
+  onTouchStart(event: TouchEvent) {
+    if (
+      this.summaries().length < 2 ||
+      this.dialog.openDialogs.length > 0 ||
+      event.touches.length !== 1
+    ) {
+      this.abortSwipeInstant();
+      return;
+    }
+
+    if (this.isInsideHorizontalScroller(event.target)) {
+      return;
+    }
+
+    const t = event.touches[0];
+    if (
+      typeof window !== 'undefined' &&
+      (t.clientX < 16 || t.clientX > window.innerWidth - 16)
+    ) {
+      return;
+    }
+
+    if (this.springCleanupTimer) {
+      clearTimeout(this.springCleanupTimer);
+      this.springCleanupTimer = null;
+    }
+
+    this.touchStartX = t.clientX;
+    this.touchLastX = t.clientX;
+    this.touchStartY = t.clientY;
+    this.touchStartTime = Date.now();
+    this.touchTracking = true;
+    this.swipeAxis = null;
+  }
+
+  onTouchMove(event: TouchEvent) {
+    if (!this.touchTracking) return;
+    if (event.touches.length !== 1) {
+      this.cancelSwipeWithSpring();
+      return;
+    }
+
+    const t = event.touches[0];
+    this.touchLastX = t.clientX;
+    const dx = t.clientX - this.touchStartX;
+    const dy = t.clientY - this.touchStartY;
+
+    if (this.swipeAxis === null) {
+      if (Math.abs(dx) < 10 && Math.abs(dy) < 10) {
+        return;
+      }
+      if (Math.abs(dx) > Math.abs(dy) * 1.25) {
+        this.swipeAxis = 'x';
+        this.isSwipeActive.set(true);
+        this.isDraggingSwipe.set(true);
+        this.suppressClicksUntil = Date.now() + 400;
+      } else {
+        this.swipeAxis = 'y';
+        return;
+      }
+    }
+
+    if (this.swipeAxis === 'x') {
+      this.suppressClicksUntil = Date.now() + 400;
+      const damped = Math.max(-96, Math.min(96, dx * 0.42));
+      this.swipeOffsetX.set(Math.round(damped * 10) / 10);
+    }
+  }
+
+  onTouchEnd(event: TouchEvent) {
+    if (!this.touchTracking) return;
+
+    const wasHorizontal = this.swipeAxis === 'x';
+    const endX = event.changedTouches[0]?.clientX ?? this.touchLastX;
+    const dx = endX - this.touchStartX;
+    const dt = Math.max(1, Date.now() - this.touchStartTime);
+    const velocity = Math.abs(dx) / dt;
+
+    this.touchTracking = false;
+    this.swipeAxis = null;
+
+    if (!wasHorizontal) return;
+
+    this.suppressClicksUntil = Date.now() + 380;
+    const shouldSwitch = Math.abs(dx) >= 48 || (Math.abs(dx) >= 26 && velocity >= 0.32);
+
+    if (shouldSwitch) {
+      this.abortSwipeInstant();
+      this.stepChild(dx < 0 ? 1 : -1);
+      if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+        try {
+          navigator.vibrate(8);
+        } catch {
+          // Ignore vibration permission errors
+        }
+      }
+    } else {
+      this.cancelSwipeWithSpring();
+    }
+  }
+
+  onTouchCancel() {
+    if (!this.touchTracking) return;
+    this.cancelSwipeWithSpring();
+  }
+
+  private abortSwipeInstant() {
+    if (this.springCleanupTimer) {
+      clearTimeout(this.springCleanupTimer);
+      this.springCleanupTimer = null;
+    }
+    this.touchTracking = false;
+    this.swipeAxis = null;
+    this.isDraggingSwipe.set(false);
+    this.isSwipeActive.set(false);
+    this.swipeOffsetX.set(0);
+  }
+
+  private cancelSwipeWithSpring() {
+    const wasActive = this.isSwipeActive();
+    this.touchTracking = false;
+    this.swipeAxis = null;
+    this.isDraggingSwipe.set(false);
+    this.swipeOffsetX.set(0);
+
+    if (wasActive) {
+      if (this.springCleanupTimer) clearTimeout(this.springCleanupTimer);
+      this.springCleanupTimer = setTimeout(() => {
+        this.isSwipeActive.set(false);
+        this.springCleanupTimer = null;
+      }, 220);
+    }
+  }
+
+  private triggerSlide(dir: 'left' | 'right') {
+    if (this.slideClearTimer) {
+      clearTimeout(this.slideClearTimer);
+    }
+    if (this.slideDirection() !== null) {
+      this.slideDirection.set(null);
+      requestAnimationFrame(() => {
+        this.slideDirection.set(dir);
+      });
+    } else {
+      this.slideDirection.set(dir);
+    }
+    this.slideClearTimer = setTimeout(() => {
+      this.slideDirection.set(null);
+      this.slideClearTimer = null;
+    }, 260);
+  }
+
+  private scrollOrbitPillIntoView(childId: string) {
+    requestAnimationFrame(() => {
+      const pill = this.elRef.nativeElement.querySelector<HTMLElement>(
+        `.orbit-pill[data-child-id="${CSS.escape(childId)}"]`,
+      );
+      pill?.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' });
+    });
+  }
+
+  private isInsideHorizontalScroller(target: EventTarget | null): boolean {
+    let el = target as HTMLElement | null;
+    const host = this.elRef.nativeElement;
+    while (el && el !== host && el !== document.body) {
+      if (
+        (el.classList.contains('moments-strip') || el.classList.contains('child-orbit-bar')) &&
+        el.scrollWidth > el.clientWidth + 4
+      ) {
+        return true;
+      }
+      el = el.parentElement;
+    }
+    return false;
   }
 
   async load() {
@@ -1010,6 +1382,10 @@ export class DashboardComponent implements OnInit {
     try {
       const data = await firstValueFrom(this.api.getDashboard());
       this.summaries.set(data);
+      const stored = this.tracker.selectedChildId();
+      if (data.length > 0 && stored !== '__ALL__' && !data.some((s) => s.child.id === stored)) {
+        this.tracker.setSelectedChild(data[0].child.id);
+      }
     } finally {
       this.loading.set(false);
     }

@@ -62,6 +62,7 @@
     "newEvent": "Event erfassen",
     "quickLog": "Tippen zum Loggen",
     "tapHint": "1-Tap speichert sofort · ⋯ für Details & Rückblick",
+    "swipeHint": "Wischen zum Wechseln",
     "lastOccurred": "Zuletzt",
     "todayCount": "{{count}}× heute",
     "todayEvents": "Heute erfasst",

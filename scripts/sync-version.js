@@ -41,4 +41,23 @@ for (const pkgPath of targetPackageFiles) {
   }
 }
 
+const versionTsPath = path.join(rootDir, 'shared', 'src', 'version.ts');
+const versionTsContent = `export const APP_VERSION = '${version}';\n`;
+if (!fs.existsSync(versionTsPath) || fs.readFileSync(versionTsPath, 'utf8') !== versionTsContent) {
+  fs.writeFileSync(versionTsPath, versionTsContent, 'utf8');
+  console.log(`Updated shared/src/version.ts -> ${version}`);
+  updatedCount++;
+}
+
+const envExamplePath = path.join(rootDir, '.env.example');
+if (fs.existsSync(envExamplePath)) {
+  const content = fs.readFileSync(envExamplePath, 'utf8');
+  const updated = content.replace(/^VERSION=.*$/m, `VERSION=${version}`);
+  if (updated !== content) {
+    fs.writeFileSync(envExamplePath, updated, 'utf8');
+    console.log(`Updated .env.example -> ${version}`);
+    updatedCount++;
+  }
+}
+
 console.log(`Done. Synced version ${version} across monorepo packages.`);

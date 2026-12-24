@@ -1,10 +1,14 @@
 import { CommonModule } from '@angular/common';
 import { Component, inject } from '@angular/core';
 import { MatDialog, MatDialogModule } from '@angular/material/dialog';
+import { MatDividerModule } from '@angular/material/divider';
 import { MatIconModule } from '@angular/material/icon';
+import { MatMenuModule } from '@angular/material/menu';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { TranslocoModule } from '@jsverse/transloco';
+import { APP_VERSION } from '@sproutscout/shared';
+import { ApiService } from './core/api.service';
 import { AuthService } from './core/auth.service';
 import { ThemeService } from './core/theme.service';
 import { TrackerStateService } from './core/tracker-state.service';
@@ -22,6 +26,8 @@ import { EventDialogComponent, EventDialogData } from './features/events/event-d
     MatIconModule,
     MatTooltipModule,
     MatDialogModule,
+    MatMenuModule,
+    MatDividerModule,
   ],
   template: `
     @if (auth.isAuthenticated()) {
@@ -60,18 +66,69 @@ import { EventDialogComponent, EventDialogData } from './features/events/event-d
               <mat-icon>{{ theme.isDark() ? 'light_mode' : 'dark_mode' }}</mat-icon>
             </button>
 
-            <!-- Discreet Backstage / Settings Capsule -->
-            <a
-              routerLink="/settings"
+            <!-- User Capsule & Popup Menu Trigger -->
+            <button
+              type="button"
               class="backstage-capsule"
               [class.active]="isSettingsActive()"
-              [matTooltip]="'nav.settings' | transloco"
+              [matMenuTriggerFor]="userMenu"
+              [matTooltip]="auth.user()?.displayName || ('nav.settings' | transloco)"
+              aria-label="User menu"
             >
               <span class="avatar-dot">
                 {{ (auth.user()?.displayName || 'U').slice(0, 1).toUpperCase() }}
               </span>
-              <mat-icon class="gear-ic">tune</mat-icon>
-            </a>
+              <mat-icon class="gear-ic">expand_more</mat-icon>
+            </button>
+
+            <!-- User Popup Menu -->
+            <mat-menu #userMenu="matMenu" class="user-popup-menu" xPosition="before">
+              <div class="user-menu-header" (click)="$event.stopPropagation()">
+                <div class="user-menu-name">{{ auth.user()?.displayName || 'User' }}</div>
+                <div class="user-menu-email">{{ auth.user()?.email }}</div>
+                @if (auth.user()?.role) {
+                  <span class="user-menu-role">{{ auth.user()?.role }}</span>
+                }
+              </div>
+
+              <mat-divider />
+
+              <a mat-menu-item routerLink="/settings">
+                <mat-icon>tune</mat-icon>
+                <span>{{ 'nav.settings' | transloco }}</span>
+              </a>
+
+              <!-- Export migrated from Timeline Tab -->
+              <button mat-menu-item [matMenuTriggerFor]="exportMenu">
+                <mat-icon>ios_share</mat-icon>
+                <span>{{ 'timeline.export' | transloco }}</span>
+              </button>
+
+              <mat-divider />
+
+              <button mat-menu-item (click)="auth.logout()">
+                <mat-icon>logout</mat-icon>
+                <span>{{ 'nav.logout' | transloco }}</span>
+              </button>
+
+              <mat-divider />
+
+              <div class="user-menu-footer" (click)="$event.stopPropagation()">
+                <span class="user-menu-version">Version {{ appVersion }}</span>
+              </div>
+            </mat-menu>
+
+            <!-- Export Submenu -->
+            <mat-menu #exportMenu="matMenu">
+              <a mat-menu-item [href]="api.exportUrl('csv')" target="_blank">
+                <mat-icon>table_chart</mat-icon>
+                <span>{{ 'timeline.exportCsv' | transloco }}</span>
+              </a>
+              <a mat-menu-item [href]="api.exportUrl('json')" target="_blank">
+                <mat-icon>data_object</mat-icon>
+                <span>{{ 'timeline.exportJson' | transloco }}</span>
+              </a>
+            </mat-menu>
           </div>
         </header>
 
@@ -234,6 +291,9 @@ import { EventDialogComponent, EventDialogData } from './features/events/event-d
         background: var(--app-card-bg);
         color: var(--app-muted);
         text-decoration: none;
+        cursor: pointer;
+        font: inherit;
+        outline: none;
         transition: all 150ms ease;
 
         &:hover {
@@ -374,6 +434,8 @@ export class AppComponent {
   readonly auth = inject(AuthService);
   readonly theme = inject(ThemeService);
   readonly tracker = inject(TrackerStateService);
+  readonly api = inject(ApiService);
+  readonly appVersion = APP_VERSION;
   private readonly router = inject(Router);
   private readonly dialog = inject(MatDialog);
 

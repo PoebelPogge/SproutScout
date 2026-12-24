@@ -7,7 +7,6 @@ import { MatDialog, MatDialogModule } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
-import { MatMenuModule } from '@angular/material/menu';
 import { MatPaginatorModule, PageEvent } from '@angular/material/paginator';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSelectModule } from '@angular/material/select';
@@ -42,7 +41,6 @@ interface TimelineDayGroup {
     MatFormFieldModule,
     MatInputModule,
     MatSelectModule,
-    MatMenuModule,
     MatPaginatorModule,
     MatDialogModule,
     MatSnackBarModule,
@@ -68,20 +66,6 @@ interface TimelineDayGroup {
             <mat-icon>search</mat-icon>
             <span>{{ 'timeline.filters' | transloco }}</span>
           </button>
-
-          <button type="button" class="action-chip icon-only" [matMenuTriggerFor]="exportMenu" [matTooltip]="'timeline.export' | transloco">
-            <mat-icon>ios_share</mat-icon>
-          </button>
-          <mat-menu #exportMenu="matMenu">
-            <a mat-menu-item [href]="exportUrl('csv')" target="_blank">
-              <mat-icon>table_chart</mat-icon>
-              <span>{{ 'timeline.exportCsv' | transloco }}</span>
-            </a>
-            <a mat-menu-item [href]="exportUrl('json')" target="_blank">
-              <mat-icon>data_object</mat-icon>
-              <span>{{ 'timeline.exportJson' | transloco }}</span>
-            </a>
-          </mat-menu>
         </div>
       </div>
 
@@ -955,17 +939,6 @@ export class TimelineComponent implements OnInit {
     );
     this.events.set(res.items);
     this.total.set(res.total);
-  }
-
-  exportUrl(format: 'csv' | 'json'): string {
-    return this.api.exportUrl(format, {
-      childId: this.childId || undefined,
-      eventTypeId: this.eventTypeId || undefined,
-      kind: this.kind || undefined,
-      from: this.fromDate ? new Date(this.fromDate).toISOString() : undefined,
-      to: this.toDate ? new Date(`${this.toDate}T23:59:59.999Z`).toISOString() : undefined,
-      search: this.search.trim() || undefined,
-    });
   }
 
   fieldEntries(ev: EventDto): { label: string; value: string }[] {

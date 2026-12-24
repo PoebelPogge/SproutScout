@@ -156,3 +156,6 @@ export interface PaginatedEventsDto {
   page: number;
   pageSize: number;
 }
+
+export * from './version';
+

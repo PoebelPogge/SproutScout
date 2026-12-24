@@ -4,6 +4,7 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { APP_VERSION } from '@sproutscout/shared';
 import { ApiService } from '../../core/api.service';
 import { AuthService } from '../../core/auth.service';
 import { ThemeService } from '../../core/theme.service';
@@ -38,7 +39,7 @@ export type SettingsTab = 'children' | 'event-types' | 'ha' | 'users';
             <span>{{ 'settings.backToTrack' | transloco }}</span>
           </a>
           <h1>{{ 'settings.title' | transloco }}</h1>
-          <p class="subtitle">{{ 'settings.subtitle' | transloco }}</p>
+          <p class="subtitle">{{ 'settings.subtitle' | transloco }} · v{{ appVersion }}</p>
         </div>
       </div>
 
@@ -402,6 +403,7 @@ export class SettingsComponent implements OnInit {
   readonly auth = inject(AuthService);
   readonly theme = inject(ThemeService);
   readonly api = inject(ApiService);
+  readonly appVersion = APP_VERSION;
   private readonly transloco = inject(TranslocoService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);

@@ -62,6 +62,7 @@
     "newEvent": "Log Event",
     "quickLog": "Tap to log",
     "tapHint": "1-tap logs instantly · ⋯ for details & backdating",
+    "swipeHint": "Swipe to switch",
     "lastOccurred": "Last",
     "todayCount": "{{count}}× today",
     "todayEvents": "Logged today",
