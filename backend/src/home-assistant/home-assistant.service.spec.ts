@@ -121,4 +121,17 @@ describe('HomeAssistantService (MQTT Discovery & Debounce)', () => {
     await (service as any).handleInboundButtonPress('emma-windel-nass');
     expect(eventsService.createMany).toHaveBeenCalledTimes(1);
   });
+
+  it('throws BadRequestException when republishing discovery while MQTT is disconnected', async () => {
+    (service as any).connected = false;
+    await expect(service.republishAllDiscovery()).rejects.toThrow('MQTT-Broker');
+  });
+
+  it('successfully republishes all discovery when connected', async () => {
+    (service as any).connected = true;
+    prisma.homeAssistantTrigger.findMany.mockResolvedValueOnce([mockTrigger]);
+    const res = await service.republishAllDiscovery();
+    expect(res).toEqual({ published: 1 });
+    expect(publishMock).toHaveBeenCalled();
+  });
 });

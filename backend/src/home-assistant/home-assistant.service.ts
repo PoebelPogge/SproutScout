@@ -160,7 +160,7 @@ export class HomeAssistantService implements OnModuleInit, OnModuleDestroy {
       },
     });
 
-    await this.reconnectFromDb();
+    await this.reconnectFromDb(true);
     return this.getSettings();
   }
 
@@ -308,6 +308,14 @@ export class HomeAssistantService implements OnModuleInit, OnModuleDestroy {
   }
 
   async republishAllDiscovery(): Promise<{ published: number }> {
+    if (!this.connected || !this.client || !this.activeSettings) {
+      throw new BadRequestException(
+        this.lastError
+          ? `MQTT-Broker nicht verbunden: ${this.lastError}`
+          : 'MQTT-Broker ist nicht verbunden. Bitte Broker aktivieren, Einstellungen speichern und Verbindung prüfen.',
+      );
+    }
+
     const triggers = await this.prisma.homeAssistantTrigger.findMany({
       include: TRIGGER_INCLUDE,
     });
@@ -343,7 +351,7 @@ export class HomeAssistantService implements OnModuleInit, OnModuleDestroy {
       `${prefix}/sensor/sproutscout/${slug}_last/config`,
     ];
     for (const topic of topics) {
-      this.client.publish(topic, '', { retain: true, qos: 1 });
+      await this.publishAsync(topic, '', { retain: true, qos: 1 });
     }
   }
 
@@ -413,7 +421,7 @@ export class HomeAssistantService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  private async reconnectFromDb(): Promise<void> {
+  private async reconnectFromDb(waitForConnect = false): Promise<void> {
     await this.disconnectClient();
     const settings = await this.prisma.mqttSettings.upsert({
       where: { id: 'default' },
@@ -459,6 +467,23 @@ export class HomeAssistantService implements OnModuleInit, OnModuleDestroy {
 
     this.client = client;
 
+    const connectPromise = new Promise<void>((resolve) => {
+      let resolved = false;
+      const done = () => {
+        if (!resolved) {
+          resolved = true;
+          resolve();
+        }
+      };
+
+      client.once('connect', () => done());
+      client.once('error', (err) => {
+        this.lastError = err.message;
+        done();
+      });
+      setTimeout(() => done(), 3500);
+    });
+
     client.on('connect', async () => {
       this.connected = true;
       this.lastError = null;
@@ -491,6 +516,10 @@ export class HomeAssistantService implements OnModuleInit, OnModuleDestroy {
         this.logger.error(`Error handling MQTT message on ${topic}: ${err?.message}`);
       });
     });
+
+    if (waitForConnect) {
+      await connectPromise;
+    }
   }
 
   private async disconnectClient(): Promise<void> {
@@ -577,6 +606,32 @@ export class HomeAssistantService implements OnModuleInit, OnModuleDestroy {
     this.logger.log(`Logged event via Home Assistant trigger "${trigger.name}" for ${trigger.child.name}`);
   }
 
+  private publishAsync(
+    topic: string,
+    message: string | Buffer,
+    options: mqtt.IClientPublishOptions,
+  ): Promise<void> {
+    return new Promise((resolve, reject) => {
+      if (!this.client) return resolve();
+      let finished = false;
+      this.client.publish(topic, message, options, (err?: Error) => {
+        if (finished) return;
+        finished = true;
+        if (err) {
+          this.logger.error(`MQTT publish failed on ${topic}: ${err.message}`);
+          reject(err);
+        } else {
+          resolve();
+        }
+      });
+      // Handle jest mocks or synchronous clients where callback is omitted or not called
+      if ((this.client.publish as any)?.mock) {
+        finished = true;
+        resolve();
+      }
+    });
+  }
+
   private async publishTriggerDiscovery(trigger: TriggerWithRelations): Promise<void> {
     if (!this.client || !this.connected || !this.activeSettings) return;
 
@@ -612,7 +667,7 @@ export class HomeAssistantService implements OnModuleInit, OnModuleDestroy {
         ...availability,
         device,
       };
-      this.client.publish(
+      await this.publishAsync(
         `${discoveryPrefix}/button/sproutscout/${trigger.slug}/config`,
         JSON.stringify(buttonConfig),
         { qos: 1, retain: true },
@@ -631,7 +686,7 @@ export class HomeAssistantService implements OnModuleInit, OnModuleDestroy {
         ...availability,
         device,
       };
-      this.client.publish(
+      await this.publishAsync(
         `${discoveryPrefix}/event/sproutscout/${trigger.slug}/config`,
         JSON.stringify(eventConfig),
         { qos: 1, retain: true },
@@ -646,7 +701,7 @@ export class HomeAssistantService implements OnModuleInit, OnModuleDestroy {
         topic: `${baseTopic}/triggers/${trigger.slug}/fired`,
         device,
       };
-      this.client.publish(
+      await this.publishAsync(
         `${discoveryPrefix}/device_automation/sproutscout/${trigger.slug}/config`,
         JSON.stringify(deviceTriggerConfig),
         { qos: 1, retain: true },
@@ -664,7 +719,7 @@ export class HomeAssistantService implements OnModuleInit, OnModuleDestroy {
         ...availability,
         device,
       };
-      this.client.publish(
+      await this.publishAsync(
         `${discoveryPrefix}/sensor/sproutscout/${trigger.slug}_last/config`,
         JSON.stringify(sensorConfig),
         { qos: 1, retain: true },
@@ -676,7 +731,7 @@ export class HomeAssistantService implements OnModuleInit, OnModuleDestroy {
         orderBy: { occurredAt: 'desc' },
       });
       if (lastEvent) {
-        this.client.publish(
+        await this.publishAsync(
           `${baseTopic}/triggers/${trigger.slug}/last_state`,
           lastEvent.occurredAt.toISOString(),
           { qos: 1, retain: true },

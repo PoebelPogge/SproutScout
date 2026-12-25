@@ -404,23 +404,53 @@ export class HomeAssistantComponent implements OnInit {
   }
 
   async saveMqttSettings() {
-    const updated = await firstValueFrom(this.api.updateMqttSettings(this.buildMqttPayload()));
-    this.mqttSettings.set(updated);
-    this.mPassword = '';
-    this.snack.open('MQTT settings saved', 'OK', { duration: 2500 });
+    try {
+      const updated = await firstValueFrom(this.api.updateMqttSettings(this.buildMqttPayload()));
+      this.mqttSettings.set(updated);
+      this.mPassword = '';
+      if (updated.connected) {
+        this.snack.open('MQTT settings saved & connected!', 'OK', { duration: 3000 });
+      } else if (updated.enabled) {
+        this.snack.open(
+          updated.lastError
+            ? `Saved, but broker connection failed: ${updated.lastError}`
+            : 'Saved, but broker is not connected',
+          'OK',
+          { duration: 5000 },
+        );
+      } else {
+        this.snack.open('MQTT settings saved (Broker disabled)', 'OK', { duration: 2500 });
+      }
+    } catch (err: any) {
+      this.snack.open(err.error?.message || 'Failed to save MQTT settings', 'OK', {
+        duration: 4000,
+      });
+    }
   }
 
   async testMqtt() {
-    const res = await firstValueFrom(this.api.testMqttSettings(this.buildMqttPayload()));
-    this.snack.open(res.ok ? 'MQTT connection OK!' : `Error: ${res.error}`, 'OK', {
-      duration: 4000,
-    });
+    try {
+      const res = await firstValueFrom(this.api.testMqttSettings(this.buildMqttPayload()));
+      this.snack.open(res.ok ? 'MQTT connection OK!' : `Error: ${res.error}`, 'OK', {
+        duration: 4000,
+      });
+    } catch (err: any) {
+      this.snack.open(err.error?.message || 'Connection test failed', 'OK', { duration: 4000 });
+    }
   }
 
   async republishDiscovery() {
-    const res = await firstValueFrom(this.api.republishHaDiscovery());
-    this.snack.open(`Published ${res.published} trigger(s) to Home Assistant`, 'OK', {
-      duration: 3000,
-    });
+    try {
+      const res = await firstValueFrom(this.api.republishHaDiscovery());
+      this.snack.open(`Published ${res.published} trigger(s) to Home Assistant`, 'OK', {
+        duration: 3000,
+      });
+    } catch (err: any) {
+      this.snack.open(
+        err.error?.message || 'Failed to publish discovery (Broker not connected?)',
+        'OK',
+        { duration: 5000 },
+      );
+    }
   }
 }
