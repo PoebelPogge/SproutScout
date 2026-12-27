@@ -91,6 +91,7 @@ const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
 const MIN_PX_PER_HOUR = 0.04; // ~1.6 years in view
 const MAX_PX_PER_HOUR = 240; // ~2.3 hours in view
+const DEFAULT_PX_PER_HOUR = 32; // Day preset: 1 day ~ 768px
 
 @Component({
   selector: 'app-timeline-svg',
@@ -1518,7 +1519,7 @@ export class TimelineSvgComponent implements AfterViewInit {
   readonly viewportWidth = signal(820);
   readonly viewportHeight = signal(540);
   readonly centerTimeMs = signal(Date.now() - 4 * HOUR_MS);
-  readonly pxPerHour = signal(32);
+  readonly pxPerHour = signal(DEFAULT_PX_PER_HOUR);
   readonly nowMs = signal(Date.now());
   readonly activeEventId = signal<string | null>(null);
   readonly isFullscreen = signal(false);
@@ -1526,7 +1527,7 @@ export class TimelineSvgComponent implements AfterViewInit {
 
   readonly zoomPresets = [
     { id: 'hours', labelKey: 'timeline.zoomHours', pxPerHour: 96 },
-    { id: 'day', labelKey: 'timeline.zoomDay', pxPerHour: 32 },
+    { id: 'day', labelKey: 'timeline.zoomDay', pxPerHour: DEFAULT_PX_PER_HOUR },
     { id: 'week', labelKey: 'timeline.zoomWeek', pxPerHour: 5.5 },
     { id: 'month', labelKey: 'timeline.zoomMonth', pxPerHour: 0.75 },
   ] as const;
@@ -2238,11 +2239,7 @@ export class TimelineSvgComponent implements AfterViewInit {
       const list = this.preparedEvents();
       if (token !== this.lastResetHandled) {
         this.lastResetHandled = token;
-        if (list.length > 0) {
-          this.frameInitialEvents(list);
-        } else {
-          this.centerTimeMs.set(Date.now() - 3 * HOUR_MS);
-        }
+        this.frameInitialEvents(list);
       }
     });
 
@@ -2570,21 +2567,20 @@ export class TimelineSvgComponent implements AfterViewInit {
   }
 
   private frameInitialEvents(list: PreparedEvent[]): void {
-    const newest = Math.max(list[0].endTimeMs, list[0].timeMs);
-    const oldest = list[list.length - 1].timeMs;
-    const spanHours = (newest - oldest) / HOUR_MS;
+    this.pxPerHour.set(DEFAULT_PX_PER_HOUR);
 
-    // Sparse historical or milestone set -> auto-fit all so user sees the arc immediately
-    if (list.length >= 2 && list.length <= 16 && spanHours > 40) {
-      this.fitAll(false);
-      return;
-    }
+    const now = this.nowMs();
+    const startOfToday = new Date(now);
+    startOfToday.setHours(0, 0, 0, 0);
+    const endOfToday = new Date(now);
+    endOfToday.setHours(23, 59, 59, 999);
 
-    const defaultPx = 32;
-    this.pxPerHour.set(defaultPx);
-    const anchor = Math.max(newest, Date.now() - newest < 14 * HOUR_MS ? Date.now() : newest);
-    const topBiasMs = ((this.viewportHeight() * 0.22) / defaultPx) * HOUR_MS;
-    this.centerTimeMs.set(anchor - topBiasMs);
+    const newest = list.length > 0 ? Math.max(list[0].endTimeMs, list[0].timeMs) : now;
+    const isNewestToday = newest >= startOfToday.getTime() && newest <= endOfToday.getTime();
+    const anchor = isNewestToday ? Math.max(now, newest) : now;
+
+    const topBiasMs = ((this.viewportHeight() * 0.22) / DEFAULT_PX_PER_HOUR) * HOUR_MS;
+    this.centerTimeMs.set(this.clampCenterTime(anchor - topBiasMs, DEFAULT_PX_PER_HOUR));
   }
 
   private scrubMinimapAt(localY: number): void {
